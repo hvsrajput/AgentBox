@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+trace*.json
+
+.venv/
+.pytest_cache/
+.ruff_cache/
+phase1.log
+.runs/
+.cache/

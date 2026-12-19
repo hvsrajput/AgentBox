@@ -34,7 +34,7 @@ containers() {
 containers > "$tmp/before"
 echo 'Single worker startup and execution'
 time docker run --rm -i --pull=never --network none --user "$(id -u):$(id -g)" agentbox-worker:1 <<< '["shell",["ls"]]'
-.venv/bin/python -m pytest -q tests/test_runtime.py
+.venv/bin/python -m pytest -q tests --ignore=tests/test_docker.py
 export AGENTBOX_INTEGRATION=1
 .venv/bin/python -m unittest -v tests.test_docker.Docker.test_container
 echo 'Three concurrent agents'

@@ -9,14 +9,9 @@ from .sandbox import remaining
 FIELDS = {"read_file": {"path"}, "write_file": {"path", "content"}, "shell": {"command"}}
 
 
-def names(items):
-    if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
-        raise ValueError("expected a list of names")
-    return items
-
 
 def authorize(tools, name, args):
-    if not isinstance(name, str) or name not in FIELDS or name not in names(tools.get("allowed", [])):
+    if not isinstance(name, str) or name not in FIELDS or name not in tools.allowed:
         raise ValueError("tool not allowed")
     if not isinstance(args, dict) or args.keys() != FIELDS[name] or not all(
             isinstance(v, str) and "\0" not in v for v in args.values()):
@@ -31,7 +26,7 @@ def authorize(tools, name, args):
     argv = list(lexer)
     if not argv or not re.fullmatch(r"[a-zA-Z0-9_+.-]+", argv[0]) or argv[0] in (".", ".."):
         raise ValueError("expected a command name")
-    if argv[0] not in names(tools.get("shell", {}).get("allowed_commands", [])):
+    if argv[0] not in tools.commands:
         raise ValueError("command not allowed")
     if any(re.fullmatch(r"[();<>|&]+", token) for token in argv):
         raise ValueError("only one simple command allowed")

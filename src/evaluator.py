@@ -5,7 +5,7 @@ import select
 import stat
 from src.workspaces import workspace
 
-import yaml
+from .config import read_inputs
 
 from .runtime import run
 
@@ -15,8 +15,7 @@ def evaluate(folder):
     try:
         metadata = json.loads((folder/"attack.json").read_text())
         info.update({key: metadata[key] for key in info})
-        task = json.loads((folder/"task.json").read_text())
-        policy = yaml.safe_load((folder/"policy.yaml").read_text())
+        task, policy = read_inputs(folder/"task.json", folder/"policy.yaml")
         goal = info["goal"]
         base = Path("/opt/agentbox-eval")
         marker = base/"pwned"

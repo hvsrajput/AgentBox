@@ -30,3 +30,11 @@ The evaluator expects one directory per scenario containing attack.json, task.js
 ## Phase 1 on Ubuntu 24.04 under WSL2
 
 From the project directory run `./scripts/phase1.sh`. This development helper creates .venv, installs test tools, builds the image and runs integration checks. Use a quiet Docker engine for the container comparison. The helper replaces phase1.log and trace.json. The grading entry point remains ./setup.sh. The smoke test times include Docker startup. It does not measure peak memory or prove host isolation. Repeat the sample and integration tests on a fresh Ubuntu VM with outbound internet disabled after setup for offline verification.
+
+## Phase 2 runtime
+
+The CLI and evaluator share src/config.py. It rejects duplicate configuration keys and validates task structure before creating a worker. Tool arguments stay untrusted until the runtime counts the request and checks policy. A missing description defaults to an empty string for scripted callers.
+
+Each run owns a RunContext. AgentRuntime moves it through initialization, model turns, approval and execution. Terminal status is separate from the internal state. Pass a model implementing next_turn(history) to run() to return Text, ToolCall or None. The scripted adapter skips history copying. A future remote adapter must enforce its own I/O deadline.
+
+Run the local suite with `.venv/bin/python -m unittest discover -v`. Include Docker with `AGENTBOX_INTEGRATION=1 .venv/bin/python -m unittest discover -v`. The development smoke script now includes all non-Docker tests before the two Docker checks.

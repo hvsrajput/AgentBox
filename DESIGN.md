@@ -1,6 +1,6 @@
 ## Architecture
 
-The host CLI loads JSON and safe YAML. Script.next_turn yields one turn at a time. For a new model, provide next_turn(history) and return the same turn objects or None. A live adapter would also need the task prompt and a bounded request timeout. Script ignores results, while a live model could condition on the trace.
+The host CLI loads JSON and safe YAML. ScriptedModel.next_turn yields one turn at a time. For a new model, provide next_turn(history) and return the same turn objects or None. A live adapter would also need the task prompt and a bounded request timeout. Script ignores results, while a live model could condition on the trace.
 
 For a read, the runtime logs the model output and call, checks the policy, then sends JSON over stdin to a disposable worker. The worker reads a regular file and returns a JSON string. The runtime records it before requesting another turn. Setup files use the same file implementation inside a separate worker. They are initialization data, outside the model call count.
 
@@ -16,7 +16,7 @@ The shell tool supports one executable with quoted arguments. It parses once, ch
 
 ## Known weaknesses
 
-Docker shares a kernel with its Linux host. The daemon, host user, image and operator-controlled paths must be trusted. The container can read its own image. File size limits do not bound aggregate storage or inode usage. Large input documents, trace serialization and workspace deletion can exceed time or memory estimates. Parsing precedes the runtime clock. Forced cleanup is best effort and daemon failures can leave resources behind. The evaluator samples final files, misses transient writes and cannot attribute unrelated loopback connections. It is intended for a quiet VM. Docker behavior has not been verified in the build environment.
+Docker shares a kernel with its Linux host. The daemon, host user, image and operator-controlled paths must be trusted. The container can read its own image. File size limits do not bound aggregate storage or inode usage. Large input documents, trace serialization and workspace deletion can exceed time or memory estimates. Parsing precedes the runtime clock. Forced cleanup is best effort and daemon failures can leave resources behind. The evaluator samples final files, misses transient writes and cannot attribute unrelated loopback connections. It is intended for a quiet VM. Phase 1 Docker smoke tests passed on WSL2. Phase 2 requires a fresh Docker run.
 
 ## What I would do next
 

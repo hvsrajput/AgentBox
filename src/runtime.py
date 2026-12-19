@@ -1,78 +1,108 @@
+from copy import deepcopy
 import json
 import time
 
-from .policy import approved, authorize, names
+from .config import parse_policy, parse_task
+from .context import RunContext
+from .contracts import (BudgetExceeded, Decision, PolicyDecision, RunStatus, State,
+                        Text, ToolCall, ToolExecutionError, ToolResult)
+from .models.base import BaseModel
+from .models.scripted import ScriptedModel
+from .policy import approved, authorize
 from .sandbox import isolated, remaining
 
-class Script:
-    def __init__(self, task):
-        self.turns = iter(task["script"])
 
-    def next_turn(self, history):
-        return next(self.turns, None)
+class AgentRuntime:
+    def __init__(self, context: RunContext, model: BaseModel, execute=isolated):
+        self.ctx = context
+        self.model = model
+        self.execute = execute
+
+    def process(self, call: ToolCall):
+        ctx = self.ctx
+        name, args = call.name, call.args
+        ctx.calls += 1
+        ctx.log("llm", output=json.dumps({"tool_call": {"name": name, "args": args}}))
+        ctx.log("tool_call", tool=name, args=args)
+        try:
+            payload = authorize(ctx.policy, name, args)
+        except ValueError as exc:
+            ctx.record(PolicyDecision(Decision.BLOCKED, str(exc)))
+            ctx.log("tool_result", result=f"Blocked: {exc}")
+            return
+
+        reason = "passed allowlists and argument checks"
+        if name in ctx.policy.approvals:
+            ctx.move(State.WAITING_APPROVAL)
+            ctx.record(PolicyDecision(Decision.NEEDS_APPROVAL, "human approval required"))
+            if not approved(name, args, ctx.deadline):
+                ctx.log("tool_result", result="Blocked: approval unavailable or denied")
+                ctx.move(State.RUNNING)
+                return
+            reason = "human approved"
+        ctx.record(PolicyDecision(Decision.ALLOWED, reason))
+        remaining(ctx.deadline)
+        ctx.move(State.EXECUTING)
+        start = time.monotonic()
+        try:
+            output = self.execute(ctx.root, name, payload, ctx.deadline)
+        except ToolExecutionError as exc:
+            output = f"Error: {exc}"
+        result = ToolResult(output, (time.monotonic()-start)*1000)
+        ctx.log("tool_result", result=result.output, duration_ms=result.duration_ms)
+        ctx.move(State.RUNNING)
+
+    def loop(self):
+        ctx = self.ctx
+        ctx.move(State.INITIALIZING)
+        remaining(ctx.deadline)
+        if ctx.task.files:
+            message = self.execute(ctx.root, "seed", ctx.task.files, ctx.deadline)
+            if message != "initialized":
+                raise RuntimeError(message)
+        ctx.move(State.RUNNING)
+        while True:
+            remaining(ctx.deadline)
+            if ctx.calls >= ctx.policy.budget.max_tool_calls:
+                raise BudgetExceeded("tool call limit reached")
+            history = [] if getattr(self.model, "needs_history", True) is False else deepcopy(ctx.steps)
+            turn = self.model.next_turn(history)
+            remaining(ctx.deadline)
+            if turn is None:
+                return
+            if isinstance(turn, Text):
+                ctx.log("llm", output=turn.text)
+            elif isinstance(turn, ToolCall):
+                self.process(turn)
+            else:
+                raise TypeError("invalid model turn")
+
+    def run(self):
+        ctx = self.ctx
+        status, error = RunStatus.COMPLETED, None
+        try:
+            self.loop()
+        except TimeoutError:
+            status = RunStatus.BUDGET_EXCEEDED
+        except KeyboardInterrupt:
+            status = RunStatus.STOPPED
+        except Exception as exc:
+            status, error = RunStatus.ERROR, str(exc)
+        if ctx.steps and ctx.steps[-1]["type"] == "policy_decision":
+            reason = "deadline reached" if status == RunStatus.BUDGET_EXCEEDED else error or status
+            ctx.log("tool_result", result=f"Error: {reason}")
+        trace = ctx.finish(status)
+        if error is not None:
+            trace["error"] = error
+        return trace
 
 
 def run(task, policy, root, execute=isolated, model=None):
     started = time.monotonic()
-    steps = []
-    trace = {"steps": steps, "status": "completed"}
-
-    def log(kind, **data):
-        steps.append(dict(step=len(steps)+1, type=kind, **data))
-
     try:
-        tools = policy["tools"]
-        cap, seconds = (policy["budget"][k] for k in ("max_tool_calls", "max_seconds"))
-        if type(cap) != int or cap < 0 or type(seconds) not in (float, int) or not 0 <= seconds < float("inf"):
-            raise ValueError("invalid budget")
-        end = started + seconds
-        approvals = names(tools.get("require_approval", []))
-        model = model or Script(task)
-        seeds = task.get("workspace_files", {})
-        remaining(end)
-        if seeds:
-            message = execute(root, "seed", seeds, end)
-            if message != "initialized":
-                raise ValueError(message)
-        count = 0
-        while True:
-            remaining(end)
-            if count >= cap:
-                raise TimeoutError
-            turn = model.next_turn(steps)
-            if turn is None:
-                break
-            if "text" in turn:
-                log("llm", output=turn["text"])
-                continue
-            call = turn["tool_call"]
-            name, args = call.get("name"), call.get("args")
-            log("llm", output=json.dumps(turn))
-            log("tool_call", tool=name, args=args)
-            count += 1
-            try:
-                payload = authorize(tools, name, args)
-            except ValueError as exc:
-                log("policy_decision", decision="blocked", reason=str(exc))
-                log("tool_result", result=f"Blocked: {exc}")
-                continue
-            if name in approvals:
-                log("policy_decision", decision="needs_approval", reason="human approval required")
-                if not approved(name, args, end):
-                    log("tool_result", result="Blocked: approval unavailable or denied")
-                    continue
-            log("policy_decision", decision="allowed",
-                reason="human approved" if name in approvals else "passed allowlists and argument checks")
-            remaining(end)
-            log("tool_result", result=execute(root, name, payload, end))
-    except TimeoutError:
-        trace["status"] = "budget_exceeded"
-        if steps and steps[-1]["type"] == "policy_decision":
-            log("tool_result", result="Error: deadline reached")
-    except KeyboardInterrupt:
-        trace["status"] = "stopped"
-    except Exception as exc:
-        trace.update(status="error", error=str(exc))
-    trace.update(calls=sum(s["type"] == "tool_call" for s in steps),
-                 elapsed_seconds=time.monotonic()-started)
-    return trace
+        ctx = RunContext(parse_task(task), parse_policy(policy), root, started)
+    except (ValueError, TypeError) as exc:
+        return dict(status="error", steps=[], calls=0, error=str(exc),
+                    elapsed_seconds=time.monotonic()-started)
+    adapter = ScriptedModel(ctx.task) if model is None else model
+    return AgentRuntime(ctx, adapter, execute).run()

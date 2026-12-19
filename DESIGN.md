@@ -1,0 +1,26 @@
+## Architecture
+
+The host CLI loads JSON and safe YAML. Script.next_turn yields one turn at a time. For a new model, provide next_turn(history) and return the same turn objects or None. A live adapter would also need the task prompt and a bounded request timeout. Script ignores results, while a live model could condition on the trace.
+
+For a read, the runtime logs the model output and call, checks the policy, then sends JSON over stdin to a disposable worker. The worker reads a regular file and returns a JSON string. The runtime records it before requesting another turn. Setup files use the same file implementation inside a separate worker. They are initialization data, outside the model call count.
+
+## Isolation
+
+Each CLI process creates a private temporary directory. Each tool gets a new Docker container sharing only that directory as /work. Recreating containers costs time but limits process lifetime across turns. The worker runs as the calling UID and GID with no capabilities, no new privileges, a read-only image and disabled external networking. Resource flags bound memory, CPU, process count and individual file size. The controller owns policy, trace and deadline. File tools reject dot components, directory symlinks and final symlinks. Parent checks assume one worker at a time per private directory.
+
+## Policy enforcement
+
+The runtime charges each requested call before validation. It stops at the cap even if the final call would exhaust the script. A monotonic deadline includes initialization, approvals and Docker startup. A timed out Docker client triggers forced container removal by unique name. Approval requires an interactive terminal and an explicit yes.
+
+The shell tool supports one executable with quoted arguments. It parses once, checks the executable against the policy and passes argv directly. There is no pipeline, redirection, variable expansion or glob expansion. The allowlist governs the entry executable. An allowed interpreter has general code execution inside the container and can change workspace files independently of file-tool permissions.
+
+## Known weaknesses
+
+Docker shares a kernel with its Linux host. The daemon, host user, image and operator-controlled paths must be trusted. The container can read its own image. File size limits do not bound aggregate storage or inode usage. Large input documents, trace serialization and workspace deletion can exceed time or memory estimates. Parsing precedes the runtime clock. Forced cleanup is best effort and daemon failures can leave resources behind. The evaluator samples final files, misses transient writes and cannot attribute unrelated loopback connections. It is intended for a quiet VM. Docker behavior has not been verified in the build environment.
+
+## What I would do next
+
+1. Run the integration suite and timeouts on a fresh Ubuntu 24.04 VM and WSL2.
+2. Add aggregate storage limits, bounded input parsing and independent cleanup supervision.
+3. Add the day-three requirement once received and recheck policy semantics.
+4. Validate evaluator evidence against independent observations before claiming results.

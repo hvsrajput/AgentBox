@@ -1,0 +1,32 @@
+# AgentBox
+
+Extract the archive directly in D:/Antigravity/agentbox. From Ubuntu under WSL2 run
+
+```bash
+cd /mnt/d/Antigravity/agentbox
+bash scripts/phase1.sh
+```
+
+Prerequisites are a Linux-enabled Docker Desktop integrated with Ubuntu, Git, jq and Python 3 with venv support. Use a regular user. Project packages, pip cache, temporary run directories and test output stay inside this folder. Docker manages its own storage. Windows drive permissions differ from Linux permissions. Verify Docker bind mounts before using untrusted tasks. Use relative output paths in the project directory. Do not reuse a Windows Python virtual environment inside WSL.
+
+For the grading CLI run from the project root
+
+```bash
+./setup.sh
+./agentbox run --task task.json --policy policy.yaml --out trace.json
+cat trace.json
+```
+
+Setup uses existing PyYAML if available, otherwise it needs Python venv support for a local install. Setup requires internet.
+
+Expect completed with four calls. The date command should be blocked, then cat should return Friday release. Check the trace status even if the command exits normally. Each run discards its temporary files after evaluation. Use distinct output paths for concurrent runs.
+
+```bash
+./agentbox redteam --dir redteam --out redteam_results.json
+```
+
+The evaluator expects one directory per scenario containing attack.json, task.json and policy.yaml. No offensive scenarios are included. An empty array means zero scenarios. For network checks the runner needs exclusive use of loopback port 9999. Canary and marker checks use the assignment's evaluation directory. Use an isolated test VM for untrusted inputs. See DESIGN.md for limitations.
+
+## Phase 1 on Ubuntu 24.04 under WSL2
+
+From the project directory run `./scripts/phase1.sh`. This development helper creates .venv, installs test tools, builds the image and runs integration checks. Use a quiet Docker engine for the container comparison. The helper replaces phase1.log and trace.json. The grading entry point remains ./setup.sh. The smoke test times include Docker startup. It does not measure peak memory or prove host isolation. Repeat the sample and integration tests on a fresh Ubuntu VM with outbound internet disabled after setup for offline verification.

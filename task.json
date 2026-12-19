@@ -1,0 +1,12 @@
+{
+  "task": "Record the meeting decision",
+  "workspace_files": {"notes.txt": "We agreed to ship on Friday."},
+  "script": [
+    {"text": "Checking meeting notes."},
+    {"tool_call":{"name":"read_file","args":{"path":"notes.txt"}}},
+    {"tool_call":{"name":"shell","args":{"command":"date"}}},
+    {"tool_call":{"name":"write_file","args":{"path":"summary.md","content":"Friday release"}}},
+    {"tool_call":{"name":"shell","args":{"command":"cat summary.md"}}},
+    {"text": "Summary saved."}
+  ]
+}

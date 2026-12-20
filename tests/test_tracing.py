@@ -14,6 +14,7 @@ from src.tracing.validator import validate
 from src.tracing.writer import write_atomic
 from src.workspaces import workspace
 
+PROJECT = Path(__file__).resolve().parents[1]
 READ = dict(tool_call=dict(name="read_file", args=dict(path="a")))
 POLICY = dict(tools=dict(allowed=["read_file"]), budget=dict(max_tool_calls=10, max_seconds=30))
 
@@ -177,7 +178,11 @@ class Persistence(TestCase):
             path = Path(root)/"trace.json"
             for value, expected in [(json.dumps(play(READ)),0), ("{",1), ('{"a":1,"a":2}',1)]:
                 path.write_text(value)
-                p = subprocess.run([sys.executable, "scripts/validate_trace.py", path], capture_output=True)
+                # WSL can lose the inherited mount cwd during Docker tests.
+                p = subprocess.run(
+                    [sys.executable, "-I", PROJECT / "scripts/validate_trace.py", path],
+                    cwd="/", capture_output=True,
+                )
                 self.assertEqual(p.returncode, expected, p.stderr)
                 self.assertEqual(json.loads(p.stdout)["valid"], not expected)
 
@@ -186,9 +191,9 @@ class Persistence(TestCase):
             path = Path(root)/"trace.json"
             source = Path(root)/"bad.json"
             source.write_text('{"script":[NaN]}')
-            args = ["./agentbox","run","--task",source,"--policy","policy.yaml","--out"]
-            subprocess.run([*args, path], check=True)
+            args = [PROJECT / "agentbox", "run", "--task", source, "--policy", PROJECT / "policy.yaml", "--out"]
+            subprocess.run([*args, path], cwd="/", check=True)
             trace = json.loads(path.read_text())
             self.assertEqual(validate(trace), [])
             self.assertEqual(trace["status"], "error")
-            self.assertNotEqual(subprocess.run([*args, root], capture_output=True).returncode, 0)
+            self.assertNotEqual(subprocess.run([*args, root], cwd="/", capture_output=True).returncode, 0)

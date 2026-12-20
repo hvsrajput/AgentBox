@@ -89,7 +89,7 @@ Use the Phase 6 development environment. From the repository root run
 ```bash
 bash scripts/phase7.sh
 jq . test-results/phase7-summary.json
-.venv/bin/python scripts/validate_trace.py test-results/traces/mixed.json
+.venv/bin/python -I "$PWD/scripts/validate_trace.py" "$PWD/test-results/traces/mixed.json"
 jq '.steps + .lifecycle | sort_by(.sequence)' test-results/traces/mixed.json
 jq '.steps[] | select(.call_id == "call-002")' test-results/traces/mixed.json
 jq . benchmarks/phase7-results.json

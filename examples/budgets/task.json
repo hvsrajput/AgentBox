@@ -1,0 +1,8 @@
+{
+  "task": "List the workspace three times",
+  "script": [
+    {"tool_call":{"name":"shell","args":{"command":"ls"}}},
+    {"tool_call":{"name":"shell","args":{"command":"ls"}}},
+    {"tool_call":{"name":"shell","args":{"command":"ls"}}}
+  ]
+}

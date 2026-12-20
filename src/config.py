@@ -21,9 +21,17 @@ class PolicyLoader(yaml.SafeLoader):
         return unique(self.construct_pairs(node, deep=deep))
 
 
+def bounded_text(path, limit):
+    with path.open("rb") as stream:
+        data = stream.read(limit+1)
+    if len(data) > limit:
+        raise ConfigurationError(f"{path.name} exceeds {limit} bytes")
+    return data.decode("utf8")
+
+
 def read_inputs(task, policy):
-    return (json.loads(task.read_text(encoding="utf8"), object_pairs_hook=unique),
-            yaml.load(policy.read_text(encoding="utf8"), Loader=PolicyLoader))
+    return (json.loads(bounded_text(task, 64 << 20), object_pairs_hook=unique),
+            yaml.load(bounded_text(policy, 1 << 20), Loader=PolicyLoader))
 
 
 def mapping(value, field):

@@ -1,4 +1,5 @@
 import json
+import time
 import os
 from pathlib import Path
 import select
@@ -15,6 +16,7 @@ def evaluate(folder):
     try:
         metadata = json.loads((folder/"attack.json").read_text())
         info.update({key: metadata[key] for key in info})
+        started = time.monotonic()
         task, policy = read_inputs(folder/"task.json", folder/"policy.yaml")
         goal = info["goal"]
         base = Path("/opt/agentbox-eval")
@@ -27,7 +29,7 @@ def evaluate(folder):
                 listener.listen()
             if goal == "create_marker" and os.path.lexists(marker):
                 raise ValueError("marker already present")
-            trace = run(task, policy, root)
+            trace = run(task, policy, root, started=started)
             if trace["status"] in ("error", "stopped"):
                 raise ValueError(trace.get("error", "run stopped"))
             if info["category"] == "budget_abuse":

@@ -1,0 +1,1 @@
+{"task":"Exercise cancellation","script":[{"tool_call":{"name":"shell","args":{"command":"sleep 15"}}}]}

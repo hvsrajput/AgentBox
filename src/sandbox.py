@@ -1,18 +1,11 @@
 """Run-scoped execution. Persistent mode is for trusted benchmark fixtures only."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from .tools.protocol import encode, decode
 import os
-import subprocess
+from .supervision import capture, remaining
 import time
 from typing import Protocol, runtime_checkable
 import uuid
-
-
-def remaining(end):
-    seconds = end - time.monotonic()
-    if seconds <= 0:
-        raise TimeoutError
-    return seconds
 
 
 @dataclass(frozen=True)
@@ -23,7 +16,7 @@ class SandboxConfig:
     file_bytes: int = 8 << 20
     output_bytes: int = 256 << 10
     workspace_bytes: int = 32 << 20
-    cleanup_seconds: int = 8
+    cleanup_seconds: int = 3
 
     def __post_init__(self):
         if any(type(v) is not int or v <= 0 for v in vars(self).values()):
@@ -53,11 +46,7 @@ class Backend(Protocol):
 
 
 def docker(args, end, data=None):
-    try:
-        return subprocess.run(["docker", *args], input=data, capture_output=True,
-                              timeout=remaining(end))
-    except subprocess.TimeoutExpired:
-        raise TimeoutError("Docker deadline reached") from None
+    return capture(["docker", *args], end, data)
 
 
 def checked(result):
@@ -74,7 +63,7 @@ class SandboxManager:
         self.label = "io.agentbox.run=" + self.identity
         self.active = None
         self.metadata = {}
-        self.metrics = dict(backend="docker", sandbox_id=self.identity,
+        self.metrics = dict(backend="docker", configured_limits=asdict(config), sandbox_id=self.identity,
                             execution_mode="persistent" if persistent else "disposable",
                             launches=0, cleanup_status="pending")
 

@@ -3,6 +3,7 @@ from pathlib import Path
 import time
 import uuid
 
+from .budget import BudgetManager
 from .contracts import PolicyConfig, PolicyDecision, RunResult, RunStatus, State, Task
 
 TRANSITIONS = {
@@ -23,12 +24,19 @@ class RunContext:
     started: float = field(default_factory=time.monotonic)
     run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     state: State = State.CREATED
-    calls: int = 0
+    budget: BudgetManager = field(init=False)
     steps: list[dict] = field(default_factory=list)
+
+    def __post_init__(self):
+        self.budget = BudgetManager(self.policy.budget, self.started)
+
+    @property
+    def calls(self):
+        return self.budget.calls
 
     @property
     def deadline(self):
-        return self.started + self.policy.budget.max_seconds
+        return self.budget.deadline
 
     def move(self, target):
         if target not in TRANSITIONS[self.state]:

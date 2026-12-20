@@ -69,3 +69,15 @@ jq .policy_summary trace-approval.json
 ```
 
 Only y or yes (case insensitive) authorizes the displayed call. Other answers deny it. Both stdin and stderr must be terminals. Use one interactive run per terminal. A write preview shows the first 256 characters, byte count and truncation flag. Decline if the preview is insufficient. Noninteractive approval is denied. Unknown configuration fields are ignored. Approval tool names must match exactly. An omitted permission list grants nothing. Missing require_approval means no prompts. A failed execution still counts as allowed if it was authorized. The trace includes effective permissions, decision rule, reason code and separate timing for approval.
+
+## Phase 6 budgets
+
+Run `bash scripts/phase6.sh` in the development checkout with Docker running. It rebuilds the worker, runs tests and times six CLI cases. Three cases repeat concurrently with separate deadlines and workspaces. Each process must finish within its allowance plus five seconds including startup and trace writing. The verifier also checks for remaining containers by run label.
+
+- `test-results/phase6-summary.json` records successful verification and CLI overlap.
+- `benchmarks/phase6-results.json` and `test-results/budget-concurrent.json` compare external and internal elapsed times.
+- `test-results/budget-*.json` includes individual traces.
+
+The controller charges each requested tool once, including denied, invalid and failed requests. Reaching the exact cap ends the run after that result. Zero calls or zero seconds prevents seeding. The deadline includes input loading, workspace setup, approvals and tool execution. Time takes precedence when both limits are detected together.
+
+Trace field `budget` records usage before cleanup, the first exhaustion reason and the stage where it was detected. `termination` preserves execution status if cleanup fails. A cancellation request does not prove removal. Check `sandbox.cleanup_status` too. Docker cleanup gets a separate three-second allowance. CLI elapsed time includes workspace removal and excludes writing the trace. Host parsing, model code and filesystem operations can delay enforcement. The five-second margin is a verification threshold, not a guaranteed host shutdown time.

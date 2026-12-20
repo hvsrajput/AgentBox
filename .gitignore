@@ -16,3 +16,6 @@ phase4.log
 benchmarks/phase4-results.json
 phase5.log
 benchmarks/phase5-results.json
+
+phase6.log
+benchmarks/phase6-results.json

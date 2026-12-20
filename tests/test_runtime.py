@@ -1,5 +1,6 @@
 import json
-import os
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,7 +9,6 @@ from unittest.mock import Mock, patch
 import yaml
 
 from src.runtime import run
-from worker import file_tool
 
 
 def call(name, **kwargs):
@@ -67,15 +67,23 @@ class Runtime(unittest.TestCase):
         self.assertEqual(self.execute.call_args.args[2], ["cat", "two words"])
 
     def test_worker(self):
-        old = os.getcwd()
-        with tempfile.TemporaryDirectory() as root:
-            try:
-                os.chdir(root)
-                file_tool("write_file", "sub/file", "hello")
-                file_tool("write_file", "sub/file", "hi")
-                self.assertEqual(file_tool("read_file", "sub/file"), "hi")
-                Path("alias").symlink_to("sub")
-                with self.assertRaises(ValueError):
-                    file_tool("read_file", "alias/file")
-            finally:
-                os.chdir(old)
+        # Give the real worker its own cwd without changing the test runner's.
+        project = Path(__file__).parents[1]
+        with tempfile.TemporaryDirectory(dir=project) as root:
+            def invoke(name, **args):
+                result = subprocess.run(
+                    [sys.executable, "-ISB", str(project / "worker.py")],
+                    input=json.dumps([name, args]), text=True, capture_output=True,
+                    cwd=root, check=True, timeout=10,
+                )
+                return json.loads(result.stdout)
+
+            for content in ("hello", "hi"):
+                written = invoke("write_file", path="sub/file", content=content)
+                self.assertTrue(written["success"], written)
+            read = invoke("read_file", path="sub/file")
+            self.assertEqual(read["output"], "hi")
+            (Path(root) / "alias").symlink_to("sub", target_is_directory=True)
+            denied = invoke("read_file", path="alias/file")
+            self.assertFalse(denied["success"])
+            self.assertEqual(denied["error_type"], "ValueError")

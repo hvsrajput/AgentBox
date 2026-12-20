@@ -4,19 +4,22 @@ import time
 
 from .config import parse_policy, parse_task
 from .context import RunContext
-from .contracts import (BudgetExceeded, Decision, PolicyDecision, RunStatus, State,
+from .contracts import (BudgetExceeded, Decision, RunStatus, State,
                         Text, ToolCall, ToolExecutionError, ToolResult)
 from .models.base import BaseModel
 from .models.scripted import ScriptedModel
-from .policy import approved, authorize
-from .tools import InvalidRequest
+from .policy import PolicyEngine, snapshot, summarize
+from .approval import ApprovalProvider, Outcome, TerminalApproval, preview
 from .sandbox import Backend, SandboxManager, remaining
 
 
 class AgentRuntime:
-    def __init__(self, context: RunContext, model: BaseModel, execute=None):
+    def __init__(self, context: RunContext, model: BaseModel, execute=None,
+                 approval: ApprovalProvider | None = None):
         self.ctx = context
         self.model = model
+        self.engine = PolicyEngine(context.policy)
+        self.approval = TerminalApproval() if approval is None else approval
         self.execute = SandboxManager() if execute is None else execute
 
     def process(self, call: ToolCall):
@@ -25,24 +28,32 @@ class AgentRuntime:
         ctx.calls += 1
         ctx.log("llm", requested=True, output=json.dumps({"tool_call": {"name": name, "args": args}}))
         ctx.log("tool_call", tool=name, args=args)
-        try:
-            payload = authorize(ctx.policy, name, args)
-        except InvalidRequest as exc:
-            ctx.record(PolicyDecision(Decision.BLOCKED, str(exc)))
-            ctx.log("tool_result", result=f"Blocked: {exc}", success=False, error_type=exc.code)
-            return
-
-        reason = "passed allowlists and argument checks"
-        if name in ctx.policy.approvals:
+        started = time.monotonic()
+        verdict, payload = self.engine.evaluate(call)
+        ctx.record(verdict, evaluation_ms=(time.monotonic()-started)*1000)
+        if verdict.decision == Decision.NEEDS_APPROVAL:
             ctx.move(State.WAITING_APPROVAL)
-            ctx.record(PolicyDecision(Decision.NEEDS_APPROVAL, "human approval required"))
-            if not approved(name, args, ctx.deadline):
-                ctx.log("tool_result", result="Blocked: approval unavailable or denied",
-                        success=False, error_type="approval_denied")
-                ctx.move(State.RUNNING)
-                return
-            reason = "human approved"
-        ctx.record(PolicyDecision(Decision.ALLOWED, reason))
+            started = time.monotonic()
+            try:
+                outcome = self.approval.request(preview(ctx, name, payload), ctx.deadline)
+                remaining(ctx.deadline)
+            except TimeoutError:
+                outcome = Outcome.APPROVAL_TIMEOUT
+            except KeyboardInterrupt:
+                outcome = Outcome.APPROVAL_INTERRUPTED
+            if not isinstance(outcome, Outcome):
+                outcome = Outcome.APPROVAL_DENIED
+            verdict = outcome.verdict()
+            ctx.record(verdict, approval_ms=(time.monotonic()-started)*1000)
+            if outcome == Outcome.APPROVAL_TIMEOUT:
+                raise BudgetExceeded("approval deadline reached")
+            if outcome == Outcome.APPROVAL_INTERRUPTED:
+                raise KeyboardInterrupt
+            ctx.move(State.RUNNING)
+        if verdict.decision != Decision.ALLOWED:
+            ctx.log("tool_result", result=f"Blocked: {verdict.reason}", success=False,
+                    error_type=verdict.reason_code.lower())
+            return
         remaining(ctx.deadline)
         ctx.move(State.EXECUTING)
         start = time.monotonic()
@@ -102,6 +113,7 @@ class AgentRuntime:
                 status = RunStatus.ERROR
                 error = f"{error or ''} cleanup unconfirmed: {exc}".strip()
         trace = ctx.finish(status)
+        trace.update(policy=snapshot(ctx.policy), policy_summary=summarize(ctx.steps))
         if isinstance(self.execute, Backend):
             trace["sandbox"] = self.execute.metrics
         if error is not None:
@@ -109,7 +121,7 @@ class AgentRuntime:
         return trace
 
 
-def run(task, policy, root, execute=None, model=None):
+def run(task, policy, root, execute=None, model=None, approval=None):
     started = time.monotonic()
     try:
         ctx = RunContext(parse_task(task), parse_policy(policy), root, started)
@@ -117,4 +129,4 @@ def run(task, policy, root, execute=None, model=None):
         return dict(status="error", steps=[], calls=0, error=str(exc),
                     elapsed_seconds=time.monotonic()-started)
     adapter = ScriptedModel(ctx.task) if model is None else model
-    return AgentRuntime(ctx, adapter, execute).run()
+    return AgentRuntime(ctx, adapter, execute, approval).run()

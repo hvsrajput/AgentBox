@@ -56,3 +56,16 @@ After fetching this branch run ./setup.sh to build agentbox-worker:4. From the P
 The public registry accepts only read_file(path), write_file(path, content) and shell(command). Paths are workspace relative with no empty or dot segments. Text is UTF-8. File reads over 256 KiB return an error. Writes stage a sibling file then replace the destination. The 32 MiB logical check includes both copies during staging. Shell accepts one simple command with quoted arguments. There are no pipelines, shell expansion, redirects or interactive stdin. Standalone operator tokens are rejected even when quoted. An allowed interpreter can execute arbitrary programs within the sandbox.
 
 The controller assigns call_id to related trace events. The internal JSON protocol uses version 1 and a separate request ID to correlate each reply. Request IDs do not authenticate the worker. The demo expects six successes, a missing file, a denied command and a final successful read. Unit tests run trusted local fixtures only. Never substitute untrusted scripts for test fixtures.
+
+## Phase 5 policies
+
+Run `bash scripts/phase5.sh` with the development environment and Docker. This runs the full suite and five unattended examples. Results are in test-results/phase5-summary.json, individual policy traces and benchmarks/phase5-results.json (milliseconds, in the same order as the summary). The seeded task always launches one initialization worker. Blocked calls count against the budget without launching a worker.
+
+For a manual demonstration run directly from a terminal with no pipe or redirection.
+
+```bash
+./agentbox run --task examples/policies/task.json --policy examples/policies/approval-required.yaml --out trace-approval.json
+jq .policy_summary trace-approval.json
+```
+
+Only y or yes (case insensitive) authorizes the displayed call. Other answers deny it. Both stdin and stderr must be terminals. Use one interactive run per terminal. A write preview shows the first 256 characters, byte count and truncation flag. Decline if the preview is insufficient. Noninteractive approval is denied. Unknown configuration fields are ignored. Approval tool names must match exactly. An omitted permission list grants nothing. Missing require_approval means no prompts. A failed execution still counts as allowed if it was authorized. The trace includes effective permissions, decision rule, reason code and separate timing for approval.

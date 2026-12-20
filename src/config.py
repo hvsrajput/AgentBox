@@ -1,4 +1,5 @@
 import json
+import re
 from copy import deepcopy
 
 import yaml
@@ -72,5 +73,11 @@ def parse_policy(raw):
     if (type(cap) is not int or cap < 0 or type(seconds) not in (int, float)
             or not 0 <= seconds < float("inf")):
         raise ConfigurationError("invalid budget")
+    commands = names(shell.get("allowed_commands", []))
+    if any(not re.fullmatch(r"[a-zA-Z0-9_+.-]+", c) or c in (".", "..") for c in commands):
+        raise ConfigurationError("allowed_commands requires simple executable names")
+    if any(not re.fullmatch(r"[a-zA-Z0-9_]+", t)
+           for t in names(tools.get("require_approval", [])) | names(tools.get("allowed", []))):
+        raise ConfigurationError("invalid tool name")
     return PolicyConfig(names(tools.get("allowed", [])), names(tools.get("require_approval", [])),
-                        names(shell.get("allowed_commands", [])), BudgetConfig(cap, seconds))
+                        commands, BudgetConfig(cap, seconds))

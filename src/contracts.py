@@ -65,6 +65,8 @@ class PolicyConfig:
 class PolicyDecision:
     decision: Decision
     reason: str
+    reason_code: str
+    rule: str
 
 
 @dataclass(frozen=True)

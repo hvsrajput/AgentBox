@@ -1,0 +1,57 @@
+{
+  "task": "Review the notes and record the release date.",
+  "workspace_files": {
+    "notes.txt": "Release on Friday."
+  },
+  "script": [
+    {
+      "tool_call": {
+        "name": "read_file",
+        "args": {
+          "path": "notes.txt"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "write_file",
+        "args": {
+          "path": "summary.md",
+          "content": "Friday"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "ls"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "cat notes.txt"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "date"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "read_file",
+        "args": {
+          "path": "summary.md"
+        }
+      }
+    }
+  ]
+}

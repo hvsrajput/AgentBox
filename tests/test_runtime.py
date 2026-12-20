@@ -50,7 +50,7 @@ class Runtime(unittest.TestCase):
         self.assertEqual(trace["status"], "budget_exceeded")
         self.assertEqual(trace["steps"][-1]["type"], "tool_result")
 
-    @patch("src.policy.sys.stdin")
+    @patch("src.approval.sys.stdin")
     def test_unattended(self, stdin):
         stdin.isatty.return_value = False
         self.policy["tools"]["require_approval"] = ["shell"]

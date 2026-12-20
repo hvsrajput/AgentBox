@@ -10,6 +10,7 @@ from src.contracts import ConfigurationError, State, Text, ToolCall, ToolExecuti
 from src.context import RunContext
 from src.models.scripted import ScriptedModel
 from src.runtime import run
+from src.approval import Outcome
 
 READ = {"tool_call": {"name": "read_file", "args": {"path": "notes"}}}
 END = {"text": "finished"}
@@ -134,7 +135,7 @@ class PhaseTwo(TestCase):
         ctx = RunContext(parse_task({"script": []}), parse_policy(self.policy), Path("."))
         self.assertRaises(RuntimeError, ctx.move, State.EXECUTING)
 
-    @patch("src.runtime.approved", return_value=True)
+    @patch("src.approval.TerminalApproval.request", return_value=Outcome.HUMAN_APPROVED)
     def test_grant(self, approval):
         self.policy["tools"]["require_approval"] = ["read_file"]
         trace = self.play(READ)

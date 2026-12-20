@@ -40,8 +40,9 @@ class RunContext:
             fields["call_id"] = f"call-{self.calls:03d}"
         self.steps.append(dict(step=len(self.steps)+1, type=kind, **fields))
 
-    def record(self, verdict: PolicyDecision):
-        self.log("policy_decision", decision=verdict.decision, reason=verdict.reason)
+    def record(self, verdict: PolicyDecision, **timing):
+        self.log("policy_decision", decision=verdict.decision, reason=verdict.reason,
+                 reason_code=verdict.reason_code, rule=verdict.rule, **timing)
 
     def finish(self, status: RunStatus) -> RunResult:
         self.state = State.FINISHED

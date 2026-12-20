@@ -12,3 +12,5 @@ phase3.log
 benchmarks/phase3-results.json
 test-results/
 *.bundle
+phase4.log
+benchmarks/phase4-results.json

@@ -36,6 +36,8 @@ class RunContext:
         self.state = target
 
     def log(self, kind, **fields):
+        if kind != "llm" or fields.pop("requested", False):
+            fields["call_id"] = f"call-{self.calls:03d}"
         self.steps.append(dict(step=len(self.steps)+1, type=kind, **fields))
 
     def record(self, verdict: PolicyDecision):

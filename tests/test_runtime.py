@@ -73,7 +73,7 @@ class Runtime(unittest.TestCase):
             def invoke(name, **args):
                 result = subprocess.run(
                     [sys.executable, "-ISB", str(project / "worker.py")],
-                    input=json.dumps([name, args]), text=True, capture_output=True,
+                    input=json.dumps(dict(version=1, request_id="test", tool=name, args=args)), text=True, capture_output=True,
                     cwd=root, check=True, timeout=10,
                 )
                 return json.loads(result.stdout)
@@ -86,4 +86,4 @@ class Runtime(unittest.TestCase):
             (Path(root) / "alias").symlink_to("sub", target_is_directory=True)
             denied = invoke("read_file", path="alias/file")
             self.assertFalse(denied["success"])
-            self.assertEqual(denied["error_type"], "ValueError")
+            self.assertEqual(denied["error_type"], "invalid_file_type")

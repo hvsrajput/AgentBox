@@ -14,4 +14,4 @@ elif ! /usr/bin/python3 -c 'import yaml' 2>/dev/null; then
     /usr/bin/python3 -m venv --copies .venv
     .venv/bin/python -m pip install PyYAML
 fi
-docker build -t agentbox-worker:3 .
+docker build -t agentbox-worker:4 .

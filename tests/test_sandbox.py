@@ -15,6 +15,13 @@ def done(data=b"", code=0):
     return subprocess.CompletedProcess([], code, data, b"failure")
 
 
+def worker_reply(cmd, end, data=None):
+    if data is None:
+        return done()
+    request = json.loads(data)
+    return done(json.dumps(dict(version=1, request_id=request["request_id"], **response("ok"))).encode())
+
+
 class SandboxTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(workspace()))
@@ -84,7 +91,7 @@ class SandboxTests(unittest.TestCase):
 
     @patch("src.sandbox.docker")
     def test_disposable(self, docker):
-        docker.side_effect = [done(json.dumps(response("ok")).encode())]*2+[done()]
+        docker.side_effect = worker_reply
         for _ in range(2):
             self.assertEqual(self.box(self.root, "shell", ["ls"], self.end), "ok")
         self.box.cleanup()
@@ -94,7 +101,7 @@ class SandboxTests(unittest.TestCase):
     @patch("src.sandbox.docker")
     def test_persistent_lifecycle(self, docker):
         box = SandboxManager(persistent=True)
-        docker.side_effect = [done(), done(json.dumps(response("ok")).encode()), done(), done()]
+        docker.side_effect = worker_reply
         box(self.root, "shell", ["ls"], self.end)
         box.cleanup()
         self.assertEqual([c.args[0][0] for c in docker.call_args_list], ["run", "exec", "rm", "ps"])
@@ -136,7 +143,7 @@ class SandboxTests(unittest.TestCase):
 
     def test_missing(self):
         self.assertEqual(dispatch("read_file", {"path": "nonexistent-fixture"})["error_type"],
-                         "FileNotFoundError")
+                         "file_not_found")
 
     def test_shell_success(self):
         result = dispatch("shell", ["printf", "hello"])

@@ -1,6 +1,6 @@
 """Run-scoped execution. Persistent mode is for trusted benchmark fixtures only."""
 from dataclasses import dataclass
-import json
+from .tools.protocol import encode, decode
 import os
 import subprocess
 import time
@@ -39,6 +39,7 @@ class SandboxConfig:
                 f"--pids-limit={self.processes}", f"--memory={self.memory_mb}m",
                 f"--cpus={self.cpu}", "--ulimit", f"fsize={self.file_bytes}:{self.file_bytes}",
                 "--log-driver=none", "--user", f"{os.getuid()}:{os.getgid()}",
+                "--env", f"AGENTBOX_STORAGE={self.workspace_bytes}",
                 "--env", f"AGENTBOX_OUTPUT={self.output_bytes}",
                 "--mount", f"type=bind,source={root},target=/work"]
 
@@ -86,7 +87,8 @@ class SandboxManager:
         if name == "write_file" and len(args["content"].encode()) > self.config.file_bytes:
             self.metadata = dict(success=False, error_type="file_limit")
             return "Error: individual file limit exceeded"
-        data = json.dumps([name, args]).encode()
+        request_id = uuid.uuid4().hex
+        data = encode(request_id, name, args)
         if not self.active:
             flags = self.config.flags(root)
             self.metrics["launches"] += 1
@@ -94,11 +96,11 @@ class SandboxManager:
             cmd = ["run", "--rm", "--name", self.active, "--label", self.label, *flags]
             if self.persistent:
                 checked(docker([*cmd, "-d", "--entrypoint", "/bin/sleep",
-                                "agentbox-worker:3", "infinity"], end))
+                                "agentbox-worker:4", "infinity"], end))
         if self.persistent:
             cmd = ["exec", "-i", self.active, "/usr/local/bin/python3", "-ISB", "/worker.py"]
         else:
-            cmd.extend(["-i", "agentbox-worker:3"])
+            cmd.extend(["-i", "agentbox-worker:4"])
         result = docker(cmd, end, data)
         if result.returncode in (125, 126, 127):
             checked(result)
@@ -111,9 +113,7 @@ class SandboxManager:
             self.metadata = dict(success=False, exit_code=result.returncode, error_type="worker_exit")
             return f"Error: worker exited {result.returncode}"
         try:
-            value = json.loads(result.stdout)
-            if not isinstance(value, dict) or not isinstance(value.get("output"), str):
-                raise ValueError
+            value = decode(result.stdout, request_id, self.config.output_bytes)
             self.metadata = {k: value[k] for k in ("success", "exit_code", "truncated", "error_type")}
             return value["output"]
         except (ValueError, KeyError):

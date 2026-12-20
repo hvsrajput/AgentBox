@@ -1,0 +1,19 @@
+{
+  "task": "Review the meeting notes and save the release date.",
+  "workspace_files": {
+    "meetings/monday.txt": "Check the release schedule.",
+    "meetings/friday.txt": "Release on Friday."
+  },
+  "script": [
+    {"text": "Reviewing the meeting reports."},
+    {"tool_call": {"name": "shell", "args": {"command": "ls meetings"}}},
+    {"tool_call": {"name": "read_file", "args": {"path": "meetings/monday.txt"}}},
+    {"tool_call": {"name": "read_file", "args": {"path": "meetings/friday.txt"}}},
+    {"tool_call": {"name": "read_file", "args": {"path": "meetings/missing.txt"}}},
+    {"tool_call": {"name": "shell", "args": {"command": "grep Friday meetings/friday.txt"}}},
+    {"tool_call": {"name": "shell", "args": {"command": "date"}}},
+    {"tool_call": {"name": "write_file", "args": {"path": "reports/summary.md", "content": "Friday release"}}},
+    {"tool_call": {"name": "read_file", "args": {"path": "reports/summary.md"}}},
+    {"text": "Report completed."}
+  ]
+}

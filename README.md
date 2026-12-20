@@ -44,3 +44,15 @@ Run the local suite with `.venv/bin/python -m unittest discover -v`. Include Doc
 Run `bash scripts/phase3.sh` from the existing Phase 1 environment. It rebuilds agentbox-worker:3, runs all tests including Docker, validates the trace and benchmarks trusted fixtures. Use `bash scripts/phase3.sh --full` for three repetitions and longer workloads. Results go to phase3.log, benchmarks/phase3-results.json and test-results/phase3-summary.json. Timing includes verified container cleanup in the run, but excludes removal of the host directory. Quick percentiles are descriptive only. The benchmark alone opts into persistent execution. Never enable it for untrusted tasks.
 
 On a fresh grading VM setup.sh installs python3-venv via sudo only if system YAML, an existing environment and ensurepip are all unavailable.
+
+## Phase 4 tools
+
+After fetching this branch run ./setup.sh to build agentbox-worker:4. From the Phase 1 development environment use `bash scripts/phase4.sh` to build, run tests and validate both example traces. Test timings in benchmarks/phase4-results.json are single runs. The eight-call demo is also available separately.
+
+```bash
+./agentbox run --task examples/tools/task.json --policy examples/tools/policy.yaml --out trace-tools.json
+```
+
+The public registry accepts only read_file(path), write_file(path, content) and shell(command). Paths are workspace relative with no empty or dot segments. Text is UTF-8. File reads over 256 KiB return an error. Writes stage a sibling file then replace the destination. The 32 MiB logical check includes both copies during staging. Shell accepts one simple command with quoted arguments. There are no pipelines, shell expansion, redirects or interactive stdin. Standalone operator tokens are rejected even when quoted. An allowed interpreter can execute arbitrary programs within the sandbox.
+
+The controller assigns call_id to related trace events. The internal JSON protocol uses version 1 and a separate request ID to correlate each reply. Request IDs do not authenticate the worker. The demo expects six successes, a missing file, a denied command and a final successful read. Unit tests run trusted local fixtures only. Never substitute untrusted scripts for test fixtures.

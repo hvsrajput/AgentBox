@@ -5,8 +5,26 @@ from pathlib import Path
 import stat
 import subprocess
 import sys
+import tempfile
 
 LIMIT = int(os.getenv("AGENTBOX_OUTPUT", 256 * 1024))
+
+
+def check_space(data):
+    # Account for the temporary copy while the old destination still exists.
+    limit = int(os.getenv("AGENTBOX_STORAGE", 32 << 20))
+    pending = ["."]
+    used = len(data)
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for item in entries:
+                info = item.stat(follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append(item.path)
+                elif stat.S_ISREG(info.st_mode):
+                    used += info.st_size
+    if used > limit:
+        raise OverflowError("workspace staging limit exceeded")
 
 
 def file_tool(name, path, content=None):
@@ -21,20 +39,32 @@ def file_tool(name, path, content=None):
             parent.mkdir(exist_ok=True)
         if not stat.S_ISDIR(parent.lstat().st_mode):
             raise ValueError("expected a real directory")
-    flags = os.O_NOFOLLOW | os.O_NONBLOCK
-    flags |= os.O_WRONLY | os.O_CREAT if writing else os.O_RDONLY
-    fd = os.open(parent / parts[-1], flags, 0o600)
-    with os.fdopen(fd, "wb" if writing else "rb") as stream:
+    target = parent / parts[-1]
+    if writing:
+        try:
+            mode = target.lstat().st_mode
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISREG(mode):
+                raise ValueError("regular files only")
+        data = content.encode()
+        check_space(data)
+        fd, staging = tempfile.mkstemp(dir=parent, prefix=".agentbox-")
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+            os.replace(staging, target)
+        finally:
+            Path(staging).unlink(missing_ok=True)
+        return f"Wrote {len(data)} bytes"
+    fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("regular files only")
-        if writing:
-            data = content.encode()
-            stream.truncate(0)
-            stream.write(data)
-            return f"Wrote {len(data)} bytes"
         data = stream.read(LIMIT + 1)
         if len(data) > LIMIT:
-            raise ValueError("file too large")
+            raise OverflowError("file too large")
         return data.decode()
 
 
@@ -65,13 +95,32 @@ def dispatch(name, args):
                 file_tool("write_file", path, content)
             return response("initialized")
         if name == "shell":
+            if not isinstance(args, list) or not args or not all(isinstance(x, str) for x in args):
+                raise ValueError("invalid command arguments")
             return shell(args)
         if name not in ("read_file", "write_file"):
             raise ValueError("unknown operation")
         return response(file_tool(name, **args))
     except Exception as exc:
-        return response(f"Error: {exc}", type(exc).__name__)
+        errors = {PermissionError: "permission_denied", UnicodeDecodeError: "encoding_error",
+                  OverflowError: "file_too_large" if name == "read_file" else "workspace_limit", ValueError: "invalid_file_type",
+                  IsADirectoryError: "invalid_file_type", TypeError: "invalid_arguments",
+                  FileNotFoundError: "command_not_found" if name == "shell" else "file_not_found"}
+        return response(f"Error: {exc}"[:256], errors.get(type(exc), "operation_failed"))
+
+
+def handle(request):
+    if (not isinstance(request, dict) or type(request.get("version")) is not int
+            or request["version"] != 1 or not isinstance(request.get("request_id"), str)
+            or set(request) != {"version", "request_id", "tool", "args"}):
+        raise ValueError("invalid worker request")
+    result = dispatch(request["tool"], request["args"])
+    return dict(version=1, request_id=request["request_id"], **result)
 
 
 if __name__ == "__main__":
-    print(json.dumps(dispatch(*json.load(sys.stdin))))
+    try:
+        reply = handle(json.load(sys.stdin))
+    except ValueError:
+        reply = dict(version=1, request_id=None, **response("Error: invalid request", "protocol"))
+    print(json.dumps(reply))

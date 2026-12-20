@@ -2,7 +2,7 @@
 
 The host CLI loads JSON and safe YAML. ScriptedModel.next_turn yields one turn at a time. For a new model, provide next_turn(history) and return the same turn objects or None. A live adapter would also need the task prompt and a bounded request timeout. Script ignores results, while a live model could condition on the trace.
 
-For a read, the runtime logs the model output and call, checks the policy, then sends JSON over stdin to a disposable worker. The worker reads a regular file and returns a JSON string. The runtime records it before requesting another turn. Setup files use the same file implementation inside a separate worker. They are initialization data, outside the model call count.
+For a read, the runtime logs the model output and call, checks the policy, then sends JSON over stdin to a disposable worker. The worker reads a regular file and returns a versioned JSON envelope. The controller checks its request ID and field types. Writes stage a sibling file before replacement. The staging check includes both copies. The runtime records it before requesting another turn. Setup files use the same file implementation inside a separate worker. They are initialization data, outside the model call count.
 
 ## Isolation
 

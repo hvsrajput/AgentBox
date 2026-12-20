@@ -9,14 +9,14 @@ from .contracts import (BudgetExceeded, Decision, PolicyDecision, RunStatus, Sta
 from .models.base import BaseModel
 from .models.scripted import ScriptedModel
 from .policy import approved, authorize
-from .sandbox import isolated, remaining
+from .sandbox import Backend, SandboxManager, remaining
 
 
 class AgentRuntime:
-    def __init__(self, context: RunContext, model: BaseModel, execute=isolated):
+    def __init__(self, context: RunContext, model: BaseModel, execute=None):
         self.ctx = context
         self.model = model
-        self.execute = execute
+        self.execute = SandboxManager() if execute is None else execute
 
     def process(self, call: ToolCall):
         ctx = self.ctx
@@ -49,7 +49,8 @@ class AgentRuntime:
         except ToolExecutionError as exc:
             output = f"Error: {exc}"
         result = ToolResult(output, (time.monotonic()-start)*1000)
-        ctx.log("tool_result", result=result.output, duration_ms=result.duration_ms)
+        metadata = self.execute.metadata if isinstance(self.execute, Backend) else {}
+        ctx.log("tool_result", result=result.output, duration_ms=result.duration_ms, **metadata)
         ctx.move(State.RUNNING)
 
     def loop(self):
@@ -91,13 +92,21 @@ class AgentRuntime:
         if ctx.steps and ctx.steps[-1]["type"] == "policy_decision":
             reason = "deadline reached" if status == RunStatus.BUDGET_EXCEEDED else error or status
             ctx.log("tool_result", result=f"Error: {reason}")
+        if isinstance(self.execute, Backend):
+            try:
+                self.execute.cleanup()
+            except (Exception, KeyboardInterrupt) as exc:
+                status = RunStatus.ERROR
+                error = f"{error or ''} cleanup unconfirmed: {exc}".strip()
         trace = ctx.finish(status)
+        if isinstance(self.execute, Backend):
+            trace["sandbox"] = self.execute.metrics
         if error is not None:
             trace["error"] = error
         return trace
 
 
-def run(task, policy, root, execute=isolated, model=None):
+def run(task, policy, root, execute=None, model=None):
     started = time.monotonic()
     try:
         ctx = RunContext(parse_task(task), parse_policy(policy), root, started)

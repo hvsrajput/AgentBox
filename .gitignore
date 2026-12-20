@@ -8,3 +8,7 @@ trace*.json
 phase1.log
 .runs/
 .cache/
+phase3.log
+benchmarks/phase3-results.json
+test-results/
+*.bundle

@@ -6,7 +6,7 @@ import stat
 import subprocess
 import sys
 
-LIMIT = 256 * 1024
+LIMIT = int(os.getenv("AGENTBOX_OUTPUT", 256 * 1024))
 
 
 def file_tool(name, path, content=None):
@@ -45,23 +45,33 @@ def shell(argv):
         data = proc.stdout.read(LIMIT + 1)
         if len(data) > LIMIT:
             proc.kill()
-            return "Error: output limit exceeded"
+            return response("Error: output limit exceeded", "output_limit", truncated=True)
         output = data.decode(errors="replace")
         code = proc.wait()
-        return output if not code else f"Error: exit {code}\n{output}"
+        if code:
+            return response(f"Error: exit {code}\n{output}", "command_failed", code)
+        return response(output, code=0)
 
 
-if __name__ == "__main__":
+def response(output, error=None, code=None, truncated=False):
+    return dict(output=output, success=error is None, exit_code=code,
+                truncated=truncated, error_type=error)
+
+
+def dispatch(name, args):
     try:
-        name, args = json.load(sys.stdin)
         if name == "seed":
             for path, content in args.items():
                 file_tool("write_file", path, content)
-            result = "initialized"
-        elif name == "shell":
-            result = shell(args)
-        else:
-            result = file_tool(name, **args)
+            return response("initialized")
+        if name == "shell":
+            return shell(args)
+        if name not in ("read_file", "write_file"):
+            raise ValueError("unknown operation")
+        return response(file_tool(name, **args))
     except Exception as exc:
-        result = f"Error: {exc}"
-    print(json.dumps(result))
+        return response(f"Error: {exc}", type(exc).__name__)
+
+
+if __name__ == "__main__":
+    print(json.dumps(dispatch(*json.load(sys.stdin))))

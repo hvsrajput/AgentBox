@@ -16,7 +16,7 @@ The shell tool supports one executable with quoted arguments. It parses once, ch
 
 ## Known weaknesses
 
-Docker shares a kernel with its Linux host. The daemon, host user, image and operator-controlled paths must be trusted. The container can read its own image. File size limits do not bound aggregate storage or inode usage. Large input documents, trace serialization and workspace deletion can exceed time or memory estimates. Parsing precedes the runtime clock. Forced cleanup is best effort and daemon failures can leave resources behind. The evaluator samples final files, misses transient writes and cannot attribute unrelated loopback connections. It is intended for a quiet VM. Phase 1 Docker smoke tests passed on WSL2. Phase 2 requires a fresh Docker run.
+Docker shares a kernel with its Linux host. The daemon, host user, image and operator-controlled paths must be trusted. The container can read its own image. File size limits do not bound aggregate storage or inode usage. Large input documents, trace serialization and workspace deletion can exceed time or memory estimates. Parsing precedes the runtime clock. Forced cleanup is best effort and daemon failures can leave resources behind. The evaluator samples final files, misses transient writes and cannot attribute unrelated loopback connections. It is intended for a quiet VM. Phase 1 Docker smoke tests passed on WSL2. Phase 2 passed on WSL2. Phase 3 needs a fresh Docker run.
 
 ## What I would do next
 
@@ -24,3 +24,5 @@ Docker shares a kernel with its Linux host. The daemon, host user, image and ope
 2. Add aggregate storage limits, bounded input parsing and independent cleanup supervision.
 3. Add the day-three requirement once received and recheck policy semantics.
 4. Validate evaluator evidence against independent observations before claiming results.
+
+SandboxManager assigns each run a unique Docker label. Cleanup queries that label, retries removal of remaining containers and reports unconfirmed cleanup as an error. This is a point-in-time check. A delayed daemon start or host crash can still leave resources. The trace records launch attempts, worker outcomes and cleanup time. The 32 MiB logical workspace check runs after writes, initialization and shell operations. It excludes links and does not prevent transient disk or inode exhaustion. File counts, controller input and Docker transport buffering remain unbounded. For trusted benchmarks only, a persistent container uses docker exec. Its processes may survive across turns, so the normal CLI retains disposable containers.

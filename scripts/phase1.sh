@@ -25,7 +25,7 @@ mkdir -p "$TMPDIR"
 git --version
 test -x agentbox && test -x setup.sh || exit 1
 ./setup.sh
-docker image inspect agentbox-worker:1 --format 'Image size {{.Size}} bytes'
+docker image inspect agentbox-worker:3 --format 'Image size {{.Size}} bytes'
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 containers() {
@@ -33,7 +33,7 @@ containers() {
 }
 containers > "$tmp/before"
 echo 'Single worker startup and execution'
-time docker run --rm -i --pull=never --network none --user "$(id -u):$(id -g)" agentbox-worker:1 <<< '["shell",["ls"]]'
+time docker run --rm -i --pull=never --network none --user "$(id -u):$(id -g)" agentbox-worker:3 <<< '["shell",["ls"]]'
 .venv/bin/python -m pytest -q tests --ignore=tests/test_docker.py
 export AGENTBOX_INTEGRATION=1
 .venv/bin/python -m unittest -v tests.test_docker.Docker.test_container

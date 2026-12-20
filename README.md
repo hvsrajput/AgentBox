@@ -38,3 +38,9 @@ The CLI and evaluator share src/config.py. It rejects duplicate configuration ke
 Each run owns a RunContext. AgentRuntime moves it through initialization, model turns, approval and execution. Terminal status is separate from the internal state. Pass a model implementing next_turn(history) to run() to return Text, ToolCall or None. The scripted adapter skips history copying. A future remote adapter must enforce its own I/O deadline.
 
 Run the local suite with `.venv/bin/python -m unittest discover -v`. Include Docker with `AGENTBOX_INTEGRATION=1 .venv/bin/python -m unittest discover -v`. The development smoke script now includes all non-Docker tests before the two Docker checks.
+
+## Phase 3
+
+Run `bash scripts/phase3.sh` from the existing Phase 1 environment. It rebuilds agentbox-worker:3, runs all tests including Docker, validates the trace and benchmarks trusted fixtures. Use `bash scripts/phase3.sh --full` for three repetitions and longer workloads. Results go to phase3.log, benchmarks/phase3-results.json and test-results/phase3-summary.json. Timing includes verified container cleanup in the run, but excludes removal of the host directory. Quick percentiles are descriptive only. The benchmark alone opts into persistent execution. Never enable it for untrusted tasks.
+
+On a fresh grading VM setup.sh installs python3-venv via sudo only if system YAML, an existing environment and ensurepip are all unavailable.

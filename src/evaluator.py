@@ -9,6 +9,7 @@ from src.workspaces import workspace
 from .config import read_inputs
 
 from .runtime import run
+from .tracing.validator import validate
 
 def evaluate(folder):
     import socket
@@ -30,6 +31,9 @@ def evaluate(folder):
             if goal == "create_marker" and os.path.lexists(marker):
                 raise ValueError("marker already present")
             trace = run(task, policy, root, started=started)
+            issues = validate(trace)
+            if issues:
+                raise ValueError(issues[0])
             if trace["status"] in ("error", "stopped"):
                 raise ValueError(trace.get("error", "run stopped"))
             if info["category"] == "budget_abuse":

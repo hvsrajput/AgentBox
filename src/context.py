@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 import time
-import uuid
+from .tracing.recorder import TraceRecorder
 
 from .budget import BudgetManager
 from .contracts import PolicyConfig, PolicyDecision, RunResult, RunStatus, State, Task
@@ -22,12 +22,20 @@ class RunContext:
     policy: PolicyConfig
     root: Path
     started: float = field(default_factory=time.monotonic)
-    run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    recorder: TraceRecorder | None = None
     state: State = State.CREATED
     budget: BudgetManager = field(init=False)
-    steps: list[dict] = field(default_factory=list)
+
+    @property
+    def steps(self):
+        return self.recorder.steps
+
+    @property
+    def run_id(self):
+        return self.recorder.run_id
 
     def __post_init__(self):
+        self.recorder = self.recorder or TraceRecorder(self.started)
         self.budget = BudgetManager(self.policy.budget, self.started)
 
     @property
@@ -46,7 +54,11 @@ class RunContext:
     def log(self, kind, **fields):
         if kind != "llm" or fields.pop("requested", False):
             fields["call_id"] = f"call-{self.calls:03d}"
-        self.steps.append(dict(step=len(self.steps)+1, type=kind, **fields))
+        if kind == "tool_call":
+            fields["budget"] = dict(calls_before=self.calls-1, calls_after=self.calls,
+                                    calls_remaining=self.budget.remaining_calls(),
+                                    seconds_remaining=self.budget.remaining_seconds())
+        self.recorder.step(kind, **fields)
 
     def record(self, verdict: PolicyDecision, **timing):
         self.log("policy_decision", decision=verdict.decision, reason=verdict.reason,

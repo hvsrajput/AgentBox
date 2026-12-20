@@ -1,5 +1,7 @@
 import argparse
-import json
+from src.tracing.recorder import TraceRecorder
+from src.tracing.writer import write_atomic
+from src.tracing.validator import validate
 import time
 from pathlib import Path
 from src.workspaces import workspace
@@ -21,23 +23,41 @@ def main():
             sub.add_argument("--"+flag, type=Path, required=True)
     opts = parser.parse_args()
     if opts.mode == "run":
+        recorder = TraceRecorder(started)
         output = None
         try:
             with workspace() as directory:
-                output = run(*read_inputs(opts.task, opts.policy), Path(directory), started=started)
-        except Exception as exc:
+                recorder.event("workspace_created")
+                try:
+                    task, policy = read_inputs(opts.task, opts.policy)
+                except Exception as exc:
+                    recorder.error("configuration", "invalid_input", str(exc))
+                    output = dict(status="error", calls=0, error=str(exc))
+                else:
+                    output = run(task, policy, Path(directory), started=started, recorder=recorder)
+            recorder.event("workspace_removed")
+        except (Exception, KeyboardInterrupt) as exc:
+            message = str(exc) or type(exc).__name__
+            code = "workspace_cleanup_failed" if output is not None else "workspace_error"
+            recorder.event(code)
+            recorder.error("workspace", code, message)
             if output is None:
-                output = dict(status="error", steps=[], error=str(exc))
-            else:
-                output.update(status="error", error=f"workspace cleanup: {exc}")
-        if "termination" in output:
-            elapsed = time.monotonic()-started
-            output["elapsed_seconds"] = elapsed
-            output["termination"].update(total_elapsed_seconds=elapsed,
-                                         overrun_seconds=max(0, elapsed-output["budget"]["max_seconds"]))
+                output = dict(calls=0)
+            output.update(status="stopped" if isinstance(exc, KeyboardInterrupt) else "error", error=message)
+        recorder.finish(output)
+        issues = validate(output)
+        if issues:
+            output["validation_errors"] = issues
+            output["status"] = "error"
+            output["lifecycle"][-1]["status"] = "error"
     else:
         output = [evaluate(d) for d in sorted(opts.dir.iterdir()) if d.is_dir() and not d.is_symlink()]
-    opts.out.write_text(json.dumps(output, indent=2)+"\n")
+    try:
+        write_atomic(opts.out, output)
+    except (OSError, ValueError, TypeError) as exc:
+        parser.exit(1, f"Cannot save output: {exc}\n")
+    if opts.mode == "run" and issues:
+        parser.exit(1, "Trace validation failed. See validation_errors in output.\n")
 
 
 if __name__ == "__main__":

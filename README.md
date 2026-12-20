@@ -81,3 +81,36 @@ Run `bash scripts/phase6.sh` in the development checkout with Docker running. It
 The controller charges each requested tool once, including denied, invalid and failed requests. Reaching the exact cap ends the run after that result. Zero calls or zero seconds prevents seeding. The deadline includes input loading, workspace setup, approvals and tool execution. Time takes precedence when both limits are detected together.
 
 Trace field `budget` records usage before cleanup, the first exhaustion reason and the stage where it was detected. `termination` preserves execution status if cleanup fails. A cancellation request does not prove removal. Check `sandbox.cleanup_status` too. Docker cleanup gets a separate three-second allowance. CLI elapsed time includes workspace removal and excludes writing the trace. Host parsing, model code and filesystem operations can delay enforcement. The five-second margin is a verification threshold, not a guaranteed host shutdown time.
+
+## Phase 7 tracing
+
+Use the Phase 6 development environment. From the repository root run
+
+```bash
+bash scripts/phase7.sh
+jq . test-results/phase7-summary.json
+.venv/bin/python scripts/validate_trace.py test-results/traces/mixed.json
+jq '.steps + .lifecycle | sort_by(.sequence)' test-results/traces/mixed.json
+jq '.steps[] | select(.call_id == "call-002")' test-results/traces/mixed.json
+jq . benchmarks/phase7-results.json
+```
+
+The script rebuilds the worker and runs the full suite and Phase 6 budget benchmarks. It then checks mixed outcomes, unattended approvals, three overlapping CLI runs with distinct workspace contents, and the budget traces. The mixed example expects two successful tools, one failed read and one blocked shell request. To run controller benchmarks without Docker use `.venv/bin/python -I scripts/benchmark_tracing.py --controller-only`. Timings are medians of three samples. Runtime includes the scripted model, policy and a local fixture executor. The atomic write measurement includes a second serialization. Peak Python allocation is measured in a separate runtime pass. These figures do not establish percentage overhead versus Phase 6.
+
+### Reading version 1.0 traces
+
+| Field | Interpretation |
+|---|---|
+| run_id, started_at, finished_at | Unique execution and UTC timeline |
+| steps | Assignment step numbers, model output, tool arguments, decisions, results |
+| lifecycle | Workspace, initialization, dispatch, worker client, cancellation and cleanup events |
+| sequence, elapsed_ms, timestamp | Shared ordering across both collections, monotonic offset and derived UTC timestamp |
+| call_id | Request within this run. Text-only turns have no ID |
+| steps[].budget | Charge before and after a request, remaining calls and time |
+| summary | Counts by tool and outcome, first model and request offsets, aggregate durations |
+| errors | Structured failures with category, code, message and recoverability |
+| budget, policy, policy_summary, sandbox, termination | Existing Phase 6 accounting and execution evidence |
+
+A dispatch means the controller invoked the executor. A Docker launch request may fail before startup. A returned client does not independently prove container removal. Inspect cleanup status and lifecycle separately. Invalid input may produce an error trace before a policy or sandbox exists. Treat traces as sensitive because they preserve task arguments and tool output. Use separate output paths for concurrent processes.
+
+The validator reads version 1.0 JSON without launching tools. It returns zero for a consistent trace and nonzero for a malformed or inconsistent document. It checks the recorded policy against the current local policy engine. It cannot authenticate a trace or independently verify external effects. The CLI retains diagnostic evidence on validation failure and exits nonzero. A valid trace can describe an unsuccessful run.

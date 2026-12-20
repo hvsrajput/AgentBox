@@ -1,4 +1,5 @@
 import json
+import math
 import re
 from copy import deepcopy
 
@@ -29,8 +30,16 @@ def bounded_text(path, limit):
     return data.decode("utf8")
 
 
+def finite_float(value):
+    result = float(value)
+    if not math.isfinite(result):
+        raise ConfigurationError("non-finite JSON number")
+    return result
+
+
 def read_inputs(task, policy):
-    return (json.loads(bounded_text(task, 64 << 20), object_pairs_hook=unique),
+    return (json.loads(bounded_text(task, 64 << 20), object_pairs_hook=unique,
+                       parse_float=finite_float, parse_constant=finite_float),
             yaml.load(bounded_text(policy, 1 << 20), Loader=PolicyLoader))
 
 

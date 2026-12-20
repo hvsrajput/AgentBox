@@ -4,6 +4,7 @@ import time
 
 from .config import parse_policy, parse_task
 from .context import RunContext
+from .tracing.recorder import TraceRecorder
 from .contracts import (BudgetExceeded, Decision, RunStatus, State,
                         Text, ToolCall, ToolExecutionError, ToolResult)
 from .models.base import BaseModel
@@ -21,6 +22,15 @@ class AgentRuntime:
         self.engine = PolicyEngine(context.policy)
         self.approval = TerminalApproval() if approval is None else approval
         self.execute = SandboxManager() if execute is None else execute
+
+        if isinstance(self.execute, SandboxManager):
+            self.execute.observe = self.observe
+            context.recorder.event("sandbox_initialized", sandbox_id=self.execute.identity)
+
+    def observe(self, event, **fields):
+        if self.ctx.calls:
+            fields["call_id"] = f"call-{self.ctx.calls:03d}"
+        self.ctx.recorder.event(event, **fields)
 
     def process(self, call: ToolCall):
         ctx = self.ctx
@@ -59,15 +69,20 @@ class AgentRuntime:
             return
         ctx.budget.check("tool_execution")
         ctx.move(State.EXECUTING)
-        start = time.monotonic()
+        self.observe("tool_dispatched", tool=name)
+        self.dispatch_start = start = time.monotonic()
         try:
             output = self.execute(ctx.root, name, payload, ctx.deadline)
             metadata = self.execute.metadata if isinstance(self.execute, Backend) else {}
         except ToolExecutionError as exc:
             metadata = dict(success=False, error_type="execution_error")
             output = f"Error: {exc}"
+        metadata = {"success": True, **metadata}
         result = ToolResult(output, (time.monotonic()-start)*1000)
         ctx.log("tool_result", result=result.output, duration_ms=result.duration_ms, **metadata)
+        if not metadata["success"]:
+            ctx.recorder.error("tool", metadata.get("error_type") or "execution_error",
+                               "See tool result", True, call_id=ctx.steps[-1]["call_id"], step=len(ctx.steps))
         ctx.move(State.RUNNING)
 
     def loop(self):
@@ -76,10 +91,12 @@ class AgentRuntime:
         ctx.budget.check("initialization", require_call=True)
         if ctx.task.files:
             ctx.budget.check("workspace_initialization")
+            ctx.recorder.event("seed_started")
             message = self.execute(ctx.root, "seed", ctx.task.files, ctx.deadline)
             ctx.budget.check()
             if message != "initialized":
                 raise RuntimeError(message)
+            ctx.recorder.event("seed_completed")
         ctx.move(State.RUNNING)
         while True:
             ctx.budget.check("model", require_call=True)
@@ -96,7 +113,7 @@ class AgentRuntime:
             else:
                 raise TypeError("invalid model turn")
 
-    def run(self):
+    def run(self, finalize=True):
         ctx = self.ctx
         status, error = RunStatus.COMPLETED, None
         try:
@@ -108,17 +125,30 @@ class AgentRuntime:
             status = RunStatus.STOPPED
         except Exception as exc:
             status, error = RunStatus.ERROR, str(exc)
-        if ctx.steps and ctx.steps[-1]["type"] == "policy_decision":
+        if status != RunStatus.COMPLETED:
+            ctx.recorder.error("budget" if ctx.budget.reason else "runtime",
+                               ctx.budget.reason or status.value, error or status.value,
+                               stage=ctx.budget.stage)
+        if ctx.steps and ctx.steps[-1]["type"] in ("policy_decision", "tool_call"):
             reason = "deadline reached" if status == RunStatus.BUDGET_EXCEEDED else error or status
-            ctx.log("tool_result", result=f"Error: {reason}", success=False, error_type=status.value)
+            timing = {}
+            if ctx.state == State.EXECUTING and hasattr(self, "dispatch_start"):
+                timing["duration_ms"] = (time.monotonic()-self.dispatch_start)*1000
+            ctx.log("tool_result", result=f"Error: {reason}", success=False, error_type=status.value, **timing)
         budget = ctx.budget.summary()
         termination = dict(execution_status=status, cancellation_requested=False)
         if isinstance(self.execute, Backend):
             termination["cancellation_requested"] = bool(getattr(self.execute, "active", None)
                                                         and status != RunStatus.COMPLETED)
+            if termination["cancellation_requested"]:
+                self.observe("cancellation_requested")
+            ctx.recorder.event("cleanup_started")
             try:
                 self.execute.cleanup()
+                ctx.recorder.event("cleanup_completed")
             except (Exception, KeyboardInterrupt) as exc:
+                ctx.recorder.event("cleanup_failed")
+                ctx.recorder.error("cleanup", "cleanup_failed", str(exc))
                 termination["cleanup_error"] = str(exc) or type(exc).__name__
                 status = RunStatus.ERROR
                 error = f"{error or ''} cleanup unconfirmed: {exc}".strip()
@@ -131,15 +161,17 @@ class AgentRuntime:
             trace["sandbox"] = self.execute.metrics
         if error is not None:
             trace["error"] = error
-        return trace
+        return ctx.recorder.finish(trace) if finalize else trace
 
 
-def run(task, policy, root, execute=None, model=None, approval=None, *, started=None):
+def run(task, policy, root, execute=None, model=None, approval=None, *, started=None, recorder=None):
     started = time.monotonic() if started is None else started
+    rec = recorder or TraceRecorder(started)
     try:
-        ctx = RunContext(parse_task(task), parse_policy(policy), root, started)
+        ctx = RunContext(parse_task(task), parse_policy(policy), root, started, rec)
     except (ValueError, TypeError) as exc:
-        return dict(status="error", steps=[], calls=0, error=str(exc),
-                    elapsed_seconds=time.monotonic()-started)
+        rec.error("configuration", "invalid_input", str(exc))
+        failure = dict(status="error", steps=[], calls=0, error=str(exc))
+        return failure if recorder else rec.finish(failure)
     adapter = ScriptedModel(ctx.task) if model is None else model
-    return AgentRuntime(ctx, adapter, execute, approval).run()
+    return AgentRuntime(ctx, adapter, execute, approval).run(finalize=recorder is None)

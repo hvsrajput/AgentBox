@@ -57,6 +57,7 @@ def checked(result):
 
 class SandboxManager:
     def __init__(self, *, persistent=False, config=SandboxConfig()):
+        self.observe = lambda *a, **kw: None
         self.config = config
         self.persistent = persistent
         self.identity = uuid.uuid4().hex
@@ -81,6 +82,7 @@ class SandboxManager:
         if not self.active:
             flags = self.config.flags(root)
             self.metrics["launches"] += 1
+            self.observe("worker_launch_requested", operation=name)
             self.active = "agentbox-" + uuid.uuid4().hex
             cmd = ["run", "--rm", "--name", self.active, "--label", self.label, *flags]
             if self.persistent:
@@ -91,6 +93,7 @@ class SandboxManager:
         else:
             cmd.extend(["-i", "agentbox-worker:4"])
         result = docker(cmd, end, data)
+        self.observe("worker_client_returned", operation=name, exit_code=result.returncode)
         if result.returncode in (125, 126, 127):
             checked(result)
         if not self.persistent:

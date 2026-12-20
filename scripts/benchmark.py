@@ -1,4 +1,4 @@
-"""Compare only trusted fixtures. Run from repository root with python -m scripts.benchmark."""
+"""Compare only trusted fixtures. Run with python -I scripts/benchmark.py."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -8,6 +8,10 @@ import platform
 import statistics
 import subprocess
 import time
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from src.runtime import run
 from src.sandbox import SandboxManager
@@ -39,7 +43,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--full", action="store_true")
     args = parser.parse_args()
-    path = Path("benchmarks/phase3-results.json")
+    path = ROOT / "benchmarks/phase3-results.json"
     path.parent.mkdir(exist_ok=True)
     report = dict(host=platform.platform(), python=platform.python_version(),
                   docker=subprocess.check_output(["docker", "--version"], text=True).strip(), rows=[])

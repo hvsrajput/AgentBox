@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+root=$(pwd -P)
 exec > >(tee phase3.log) 2>&1
 git status -sb
 git log -1 --oneline
@@ -13,6 +14,10 @@ export AGENTBOX_INTEGRATION=1
 ./agentbox run --task task.json --policy policy.yaml --out trace.json
 jq -e '.status=="completed" and .calls==4 and .sandbox.cleanup_status=="completed" and
   ([.steps[]|select(.type=="tool_result")][-1].result=="Friday release")' trace.json
-.venv/bin/python -m scripts.benchmark "$@"
 jq '{status,calls,elapsed_seconds,sandbox}' trace.json | tee test-results/phase3-summary.json
+# Start Python from a stable Linux cwd even if the mount's cwd is stale.
+(
+    cd /
+    "$root/.venv/bin/python" -I "$root/scripts/benchmark.py" "$@"
+)
 echo 'Phase 3 checks passed'

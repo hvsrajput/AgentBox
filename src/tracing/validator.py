@@ -57,7 +57,7 @@ def check(t):
                        shell=dict(allowed_commands=policy["allowed_commands"])),
             budget=dict(max_tool_calls=policy["max_tool_calls"], max_seconds=policy["max_seconds"]))))
     calls = launches = 0
-    current = decision = cleanup = None
+    current = decision = tool = cleanup = None
     pending = dispatched = False
     previous = 0
     seen = set()
@@ -147,7 +147,7 @@ def check(t):
             require(dispatched or decision == "blocked" or
                     (status != "completed" and s.get("error_type") in ("stopped","error","budget_exceeded")),
                     "incomplete request")
-            current = decision = None
+            current = decision = tool = None
             dispatched = False
         else:
             raise ValueError("unknown step type")

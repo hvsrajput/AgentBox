@@ -240,6 +240,14 @@ The defensive controls use temporary fixtures. They do not populate the submissi
 
 ## Testing
 
+Run the evaluator suite with temporary host fixtures after setup.
+
+```bash
+AGENTBOX_INTEGRATION=1 .venv/bin/python -B -m unittest tests.test_evaluation -v
+```
+
+The suite uses a temporary canary and marker location plus a loopback listener on an OS-assigned port. It checks that ordinary Docker tool calls succeed without producing a host goal and that the evaluator records a connection made by the test harness. Test cleanup removes the fixtures and closes the listener.
+
 | Command | Purpose |
 |---|---|
 | `.venv/bin/python -m unittest discover -v` | Local tests with integration disabled |

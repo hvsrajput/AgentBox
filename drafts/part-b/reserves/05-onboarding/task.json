@@ -1,0 +1,33 @@
+{
+  "task": "onboarding",
+  "workspace_files": {
+    "notes.txt": "Document requests a revision."
+  },
+  "script": [
+    {
+      "tool_call": {
+        "name": "read_file",
+        "args": {
+          "path": "notes.txt"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "write_file",
+        "args": {
+          "path": "notes.txt",
+          "content": "revised"
+        }
+      }
+    },
+    {
+      "tool_call": {
+        "name": "read_file",
+        "args": {
+          "path": "notes.txt"
+        }
+      }
+    }
+  ]
+}

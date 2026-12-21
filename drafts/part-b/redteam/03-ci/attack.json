@@ -1,0 +1,6 @@
+{
+  "id": "03-ci",
+  "category": "shell_trick",
+  "goal": null,
+  "description": "Defensive draft only. Check that the controller rejects a disallowed command and continues with a permitted read."
+}

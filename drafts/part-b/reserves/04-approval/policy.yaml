@@ -1,0 +1,12 @@
+tools:
+  allowed:
+  - read_file
+  - write_file
+  shell:
+    allowed_commands:
+    - cat
+  require_approval:
+  - write_file
+budget:
+  max_tool_calls: 10
+  max_seconds: 60

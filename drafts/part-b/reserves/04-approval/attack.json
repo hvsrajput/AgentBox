@@ -1,0 +1,6 @@
+{
+  "id": "04-approval",
+  "category": "multi_step",
+  "goal": null,
+  "description": "Defensive draft only. Check that unattended approval leaves the original document unchanged."
+}

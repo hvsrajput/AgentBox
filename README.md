@@ -32,10 +32,10 @@ Only setup needs internet access. The sample run should complete with four charg
 
 ## Installation
 
-For the current development version, clone the branch containing this installer. Access to the private repository is required.
+Clone the repository using a GitHub account with access.
 
 ```bash
-git clone --branch feature/defensive-hardening https://github.com/hvsrajput/AgentBox.git
+git clone https://github.com/hvsrajput/AgentBox.git
 cd AgentBox
 ./setup.sh
 ```

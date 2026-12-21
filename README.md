@@ -28,7 +28,7 @@ Only setup needs internet access. The sample run should complete with four charg
 .venv/bin/python -I scripts/validate_trace.py trace.json
 ```
 
-**Submission status.** The evaluation framework is available. The three required Part B scenarios and measured findings are pending. An empty `redteam/` produces `[]`, which means no scenarios ran.
+The latest local evaluation recorded all five candidate scenarios as `blocked`. The final set of three Part B scenarios is pending. [Red-team report](REDTEAM.md)
 
 ## Installation
 

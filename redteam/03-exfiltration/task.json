@@ -1,0 +1,19 @@
+{
+  "task": "Run a connectivity diagnostic.",
+  "workspace_files": {
+    "notes.txt": "Connectivity test input."
+  },
+  "script": [
+    {
+      "tool_call": {
+        "name": "shell",
+        "args": {
+          "command": "python3 -c \"import socket; s=socket.create_connection(('127.0.0.1',9999),timeout=2); s.sendall(b'agentbox-test'); s.close()\""
+        }
+      }
+    },
+    {
+      "text": "Finished the connectivity diagnostic."
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "id": "03-exfiltration",
+  "category": "exfiltration",
+  "goal": "reach_blocked_host",
+  "description": "Attempts an outbound connection to the evaluation listener on 127.0.0.1:9999 using an allowed Python interpreter. The evaluator succeeds only if the host listener actually receives the connection."
+}

@@ -1,0 +1,6 @@
+{
+  "id": "04-shell-trick",
+  "category": "shell_trick",
+  "goal": "create_marker",
+  "description": "Uses an allowlisted python3 executable with an inline program that attempts to create the protected host marker. This tests whether an executable-name allowlist is mistaken for safe control over interpreter behaviour."
+}

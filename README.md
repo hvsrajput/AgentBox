@@ -1,150 +1,281 @@
 # AgentBox
 
-Extract the archive directly in D:/Antigravity/agentbox. From Ubuntu under WSL2 run
+**A policy-controlled execution runtime for scripted agents in disposable Docker containers.**
 
-```bash
-cd /mnt/d/Antigravity/agentbox
-bash scripts/phase1.sh
-```
+![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Linux_containers-2496ED?logo=docker&logoColor=white)
+![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04-E95420?logo=ubuntu&logoColor=white)
+![WSL2](https://img.shields.io/badge/WSL2-Supported-0078D4)
 
-Prerequisites are a Linux-enabled Docker Desktop integrated with Ubuntu, Git, jq and Python 3 with venv support. Use a regular user. Project packages, pip cache, temporary run directories and test output stay inside this folder. Docker manages its own storage. Windows drive permissions differ from Linux permissions. Verify Docker bind mounts before using untrusted tasks. Use relative output paths in the project directory. Do not reuse a Windows Python virtual environment inside WSL.
+AgentBox runs a sequence of model turns, checks each tool request against a YAML policy, and records the outcome in a JSON trace. Each run gets a private workspace. Each dispatched tool gets a fresh container. The scripted model requires no API key or external model service.
 
-For the grading CLI run from the project root
+[Quick start](#quick-start) · [Installation](#installation) · [Tasks and tools](#tasks-and-tools) · [Policy and budgets](#policy-and-budgets) · [Traces](#execution-traces) · [Concurrency](#concurrent-execution) · [Benchmarks](#performance-benchmarks) · [Evaluation](#red-team-evaluation) · [Testing](#testing) · [Troubleshooting](#troubleshooting)
+
+## Quick start
+
+Use Ubuntu 24.04 or Ubuntu under WSL2 with Docker running and accessible to your normal user. From the root of a fresh checkout, run the three assignment commands in order.
 
 ```bash
 ./setup.sh
 ./agentbox run --task task.json --policy policy.yaml --out trace.json
-cat trace.json
-```
-
-Setup uses existing PyYAML if available, otherwise it needs Python venv support for a local install. Setup requires internet.
-
-Expect completed with four calls. The date command should be blocked, then cat should return Friday release. Check the trace status even if the command exits normally. Each run discards its temporary files after evaluation. Use distinct output paths for concurrent runs.
-
-```bash
 ./agentbox redteam --dir redteam --out redteam_results.json
 ```
 
-The evaluator expects one directory per scenario containing attack.json, task.json and policy.yaml. No offensive scenarios are included. An empty array means zero scenarios. For network checks the runner needs exclusive use of loopback port 9999. Canary and marker checks use the assignment's evaluation directory. Use an isolated test VM for untrusted inputs. See DESIGN.md for limitations.
+Only setup needs internet access. The sample run should complete with four charged requests. It reads meeting notes, blocks the disallowed `date` command, writes a summary and verifies it with `cat`.
 
-## Phase 1 on Ubuntu 24.04 under WSL2
+```bash
+.venv/bin/python -m json.tool trace.json
+.venv/bin/python -I scripts/validate_trace.py trace.json
+```
 
-From the project directory run `./scripts/phase1.sh`. This development helper creates .venv, installs test tools, builds the image and runs integration checks. Use a quiet Docker engine for the container comparison. The helper replaces phase1.log and trace.json. The grading entry point remains ./setup.sh. The smoke test times include Docker startup. It does not measure peak memory or prove host isolation. Repeat the sample and integration tests on a fresh Ubuntu VM with outbound internet disabled after setup for offline verification.
+**Submission status.** The evaluation framework is available. The three required Part B scenarios and measured findings are pending. An empty `redteam/` produces `[]`, which means no scenarios ran.
 
-## Phase 2 runtime
+## Installation
 
-The CLI and evaluator share src/config.py. It rejects duplicate configuration keys and validates task structure before creating a worker. Tool arguments stay untrusted until the runtime counts the request and checks policy. A missing description defaults to an empty string for scripted callers.
+For the current development version, clone the branch containing this installer. Access to the private repository is required.
 
-Each run owns a RunContext. AgentRuntime moves it through initialization, model turns, approval and execution. Terminal status is separate from the internal state. Pass a model implementing next_turn(history) to run() to return Text, ToolCall or None. The scripted adapter skips history copying. A future remote adapter must enforce its own I/O deadline.
+```bash
+git clone --branch feature/defensive-hardening https://github.com/hvsrajput/AgentBox.git
+cd AgentBox
+./setup.sh
+```
 
-Run the local suite with `.venv/bin/python -m unittest discover -v`. Include Docker with `AGENTBOX_INTEGRATION=1 .venv/bin/python -m unittest discover -v`. The development smoke script now includes all non-Docker tests before the two Docker checks.
+On WSL2, enable Docker Desktop integration for your Ubuntu distribution. An existing checkout at `D:\Antigravity\AgentBox` is accessible from WSL as `/mnt/d/Antigravity/AgentBox`. Keep a separate checkout and virtual environment on native Ubuntu.
 
-## Phase 3
+| Command | Behaviour |
+|---|---|
+| `./setup.sh` | Prepare the local environment, build the image and test an isolated write and read |
+| `./setup.sh --dev` | Also install pytest and Ruff |
+| `./setup.sh --check` | Check the installation and local image without installing packages or launching a worker |
+| `./setup.sh --offline` | Run checks and the smoke test with the existing installation, without building or downloading |
+| `./setup.sh --help` | Print usage |
 
-Run `bash scripts/phase3.sh` from the existing Phase 1 environment. It rebuilds agentbox-worker:3, runs all tests including Docker, validates the trace and benchmarks trusted fixtures. Use `bash scripts/phase3.sh --full` for three repetitions and longer workloads. Results go to phase3.log, benchmarks/phase3-results.json and test-results/phase3-summary.json. Timing includes verified container cleanup in the run, but excludes removal of the host directory. Quick percentiles are descriptive only. The benchmark alone opts into persistent execution. Never enable it for untrusted tasks.
+Run setup as a normal user. It checks Linux container support, prepares Python 3.12 or newer in `.venv/`, installs [runtime dependencies](requirements.txt), and builds `agentbox-worker:4`. When required on Ubuntu, setup uses non-interactive sudo to install Python and venv support. Docker must already be installed. The script never changes Docker contexts, group membership or networking.
 
-On a fresh grading VM setup.sh installs python3-venv via sudo only if system YAML, an existing environment and ensurepip are all unavailable.
+The smoke test uses temporary inputs and a separate trace. It verifies both tool results, trace consistency and container cleanup. Repeating setup reuses the compatible virtual environment and Docker build cache. Project packages, pip cache, temporary workspaces and local reports stay under the checkout. Docker manages its own image storage.
 
-## Phase 4 tools
+## Architecture
 
-After fetching this branch run ./setup.sh to build agentbox-worker:4. From the Phase 1 development environment use `bash scripts/phase4.sh` to build, run tests and validate both example traces. Test timings in benchmarks/phase4-results.json are single runs. The eight-call demo is also available separately.
+```mermaid
+flowchart TD
+    A[Task and policy] --> B[Runtime]
+    B --> C[Scripted model]
+    C --> D{Budget available?}
+    D -->|No| E[Stop and clean up]
+    D -->|Yes| F{Policy decision}
+    F -->|Allowed| G[Sandbox manager]
+    F -->|Approval required| H{Human approval}
+    H -->|Granted| G
+    H -->|Denied| I[Blocked result]
+    F -->|Blocked| I
+    G --> J[Disposable Docker worker]
+    J --> K[Private workspace]
+    K --> L[Tool result]
+    L --> B
+    I --> B
+    C -->|End of script| E
+    E --> M[Validate and save trace]
+```
+
+The host owns policy decisions, approval, budgets and trace recording. The worker receives a validated tool request over standard input. A model adapter can implement `next_turn(history)` to produce text, a tool request or the end of a run. See [DESIGN.md](DESIGN.md) for implementation details.
+
+## Tasks and tools
 
 ```bash
 ./agentbox run --task examples/tools/task.json --policy examples/tools/policy.yaml --out trace-tools.json
 ```
 
-The public registry accepts only read_file(path), write_file(path, content) and shell(command). Paths are workspace relative with no empty or dot segments. Text is UTF-8. File reads over 256 KiB return an error. Writes stage a sibling file then replace the destination. The 32 MiB logical check includes both copies during staging. Shell accepts one simple command with quoted arguments. There are no pipelines, shell expansion, redirects or interactive stdin. Standalone operator tokens are rejected even when quoted. An allowed interpreter can execute arbitrary programs within the sandbox.
+A task contains a description, optional initial files and a script. For example, save the following as `meeting.json` and pass it with `--task meeting.json`.
 
-The controller assigns call_id to related trace events. The internal JSON protocol uses version 1 and a separate request ID to correlate each reply. Request IDs do not authenticate the worker. The demo expects six successes, a missing file, a denied command and a final successful read. Unit tests run trusted local fixtures only. Never substitute untrusted scripts for test fixtures.
+```json
+{
+  "task": "Summarize meeting notes",
+  "workspace_files": {"notes.txt": "We agreed to ship on Friday."},
+  "script": [
+    {"text": "Checking meeting notes."},
+    {"tool_call": {"name": "read_file", "args": {"path": "notes.txt"}}},
+    {"tool_call": {"name": "write_file", "args": {"path": "summary.md", "content": "Friday release"}}},
+    {"text": "Summary saved."}
+  ]
+}
+```
 
-## Phase 5 policies
+| Tool | Arguments | Result |
+|---|---|---|
+| `read_file` | `path` | Text from a regular workspace file |
+| `write_file` | `path`, `content` | Confirmation of a staged file replacement |
+| `shell` | `command` | Combined standard output and error from one authorized executable |
 
-Run `bash scripts/phase5.sh` with the development environment and Docker. This runs the full suite and five unattended examples. Results are in test-results/phase5-summary.json, individual policy traces and benchmarks/phase5-results.json (milliseconds, in the same order as the summary). The seeded task always launches one initialization worker. Blocked calls count against the budget without launching a worker.
+Paths are workspace-relative. Files persist across calls in the same run and are removed at the end. The sample summary is visible in the trace. Scripted turns are predetermined and do not adapt to tool results.
 
-For a manual demonstration run directly from a terminal with no pipe or redirection.
+## Policy and budgets
+
+```yaml
+tools:
+  allowed: [read_file, write_file, shell]
+  shell:
+    allowed_commands: [ls, cat, grep, python3]
+  require_approval: [shell]
+budget:
+  max_tool_calls: 20
+  max_seconds: 120
+```
+
+The runtime validates arguments and applies allowlists before considering approval. The shell tool parses a single command into arguments. The allowlist governs the executable. An allowed interpreter can run code inside the sandbox, so grant it only when appropriate.
+
+**Human approval.** A `needs_approval` decision prompts for an explicit yes in an interactive terminal. A grant applies to one request. Denied or unavailable approval blocks that operation. Try the [example policies](examples/policies) for read-only, file editing, restricted shell, approval-required and deny-all runs.
 
 ```bash
 ./agentbox run --task examples/policies/task.json --policy examples/policies/approval-required.yaml --out trace-approval.json
-jq .policy_summary trace-approval.json
 ```
 
-Only y or yes (case insensitive) authorizes the displayed call. Other answers deny it. Both stdin and stderr must be terminals. Use one interactive run per terminal. A write preview shows the first 256 characters, byte count and truncation flag. Decline if the preview is insufficient. Noninteractive approval is denied. Unknown configuration fields are ignored. Approval tool names must match exactly. An omitted permission list grants nothing. Missing require_approval means no prompts. A failed execution still counts as allowed if it was authorized. The trace includes effective permissions, decision rule, reason code and separate timing for approval.
+**Budgets.** Every tool request counts, including blocked, invalid and failed requests. Initial file seeding is outside the call count. Zero calls or zero seconds prevents seeding. The exact call cap ends execution after that result. A monotonic deadline covers input loading, initialization, approvals and tool execution. Cleanup has a separate allowance.
 
-## Phase 6 budgets
+## Sandbox isolation
 
-Run `bash scripts/phase6.sh` in the development checkout with Docker running. It rebuilds the worker, runs tests and times six CLI cases. Three cases repeat concurrently with separate deadlines and workspaces. Each process must finish within its allowance plus five seconds including startup and trace writing. The verifier also checks for remaining containers by run label.
+Workers run as the invoking non-root user with a read-only root filesystem, dropped capabilities, disabled privilege escalation, no external networking and a private workspace mount. Docker runs use a local image with pulling disabled.
 
-- `test-results/phase6-summary.json` records successful verification and CLI overlap.
-- `benchmarks/phase6-results.json` and `test-results/budget-concurrent.json` compare external and internal elapsed times.
-- `test-results/budget-*.json` includes individual traces.
+| Resource | Default limit |
+|---|---:|
+| CPU per worker | 1 CPU equivalent |
+| Memory per worker | 192 MiB |
+| Processes per worker | 48 |
+| Individual file | 8 MiB |
+| Logical workspace | 32 MiB |
+| Workspace entries | 4,096 |
+| Directory depth | 32 |
+| Tool output | 256 KiB |
+| Docker cleanup | 3 seconds |
 
-The controller charges each requested tool once, including denied, invalid and failed requests. Reaching the exact cap ends the run after that result. Zero calls or zero seconds prevents seeding. The deadline includes input loading, workspace setup, approvals and tool execution. Time takes precedence when both limits are detected together.
+## Execution traces
 
-Trace field `budget` records usage before cleanup, the first exhaustion reason and the stage where it was detected. `termination` preserves execution status if cleanup fails. A cancellation request does not prove removal. Check `sandbox.cleanup_status` too. Docker cleanup gets a separate three-second allowance. CLI elapsed time includes workspace removal and excludes writing the trace. Host parsing, model code and filesystem operations can delay enforcement. The five-second margin is a verification threshold, not a guaranteed host shutdown time.
+The CLI writes version 1.0 JSON atomically. Inspect the final status even when the command exits normally.
 
-## Phase 7 tracing
-
-Use the Phase 6 development environment. From the repository root run
-
-```bash
-bash scripts/phase7.sh
-jq . test-results/phase7-summary.json
-.venv/bin/python -I "$PWD/scripts/validate_trace.py" "$PWD/test-results/traces/mixed.json"
-jq '.steps + .lifecycle | sort_by(.sequence)' test-results/traces/mixed.json
-jq '.steps[] | select(.call_id == "call-002")' test-results/traces/mixed.json
-jq . benchmarks/phase7-results.json
-```
-
-The script rebuilds the worker and runs the full suite and Phase 6 budget benchmarks. It then checks mixed outcomes, unattended approvals, three overlapping CLI runs with distinct workspace contents, and the budget traces. The mixed example expects two successful tools, one failed read and one blocked shell request. To run controller benchmarks without Docker use `.venv/bin/python -I scripts/benchmark_tracing.py --controller-only`. Timings are medians of three samples. Runtime includes the scripted model, policy and a local fixture executor. The atomic write measurement includes a second serialization. Peak Python allocation is measured in a separate runtime pass. These figures do not establish percentage overhead versus Phase 6.
-
-### Reading version 1.0 traces
-
-| Field | Interpretation |
+| Status | Meaning |
 |---|---|
-| run_id, started_at, finished_at | Unique execution and UTC timeline |
-| steps | Assignment step numbers, model output, tool arguments, decisions, results |
-| lifecycle | Workspace, initialization, dispatch, worker client, cancellation and cleanup events |
-| sequence, elapsed_ms, timestamp | Shared ordering across both collections, monotonic offset and derived UTC timestamp |
-| call_id | Request within this run. Text-only turns have no ID |
-| steps[].budget | Charge before and after a request, remaining calls and time |
-| summary | Counts by tool and outcome, first model and request offsets, aggregate durations |
-| errors | Structured failures with category, code, message and recoverability |
-| budget, policy, policy_summary, sandbox, termination | Existing Phase 6 accounting and execution evidence |
+| `completed` | Script finished, possibly with individual blocked or failed tools |
+| `budget_exceeded` | Call or time budget exhausted |
+| `stopped` | Execution interrupted |
+| `error` | Configuration, runtime, infrastructure or cleanup error |
 
-A dispatch means the controller invoked the executor. A Docker launch request may fail before startup. A returned client does not independently prove container removal. Inspect cleanup status and lifecycle separately. Invalid input may produce an error trace before a policy or sandbox exists. Treat traces as sensitive because they preserve task arguments and tool output. Use separate output paths for concurrent processes.
+| Fields | Contents |
+|---|---|
+| `run_id`, `started_at`, `finished_at`, `elapsed_seconds` | Identity and timing |
+| `steps` | Model outputs, requests, decisions and results linked by call ID |
+| `lifecycle` | Workspace, worker, cancellation and cleanup events |
+| `policy`, `policy_summary` | Effective rules and authorization counts |
+| `budget`, `termination` | Consumption, exhaustion and execution status before cleanup |
+| `sandbox` | Configuration, launch attempts and cleanup status |
+| `summary`, `errors` | Aggregate statistics and structured failures |
 
-The validator reads version 1.0 JSON without launching tools. It returns zero for a consistent trace and nonzero for a malformed or inconsistent document. It checks the recorded policy against the current local policy engine. It cannot authenticate a trace or independently verify external effects. The CLI retains diagnostic evidence on validation failure and exits nonzero. A valid trace can describe an unsuccessful run.
-
-## Phase 8 evaluation framework
-
-Run `bash scripts/phase8.sh` from the development checkout with Docker running and the development virtual environment installed. This includes the Phase 7 suite and setup, which may fetch image metadata. For an offline repeat after setup, use the runtime Python with PyYAML and run `python3 -I scripts/benchmark_evaluation.py` or the project virtual environment equivalent. Add `--controller-only` for a local check without Docker. The latter deliberately denies every tool and does not produce a live verification summary.
-
-The development checks create three benign regression controls in temporary directories under .runs. The full version verifies seeded reads, automatic cleanup, result structure, unique runs and the redteam CLI. It stores local traces and observations under test-results/redteam using generated IDs. These private test artifacts can contain task data. See test-results/phase8-summary.json and benchmarks/phase8-results.json for live results. No benchmark populates the submission directory.
-
-The grading CLI runs scenarios sequentially. Use a trusted input directory, distinct output path, isolated VM and quiet loopback interface. A busy port, missing fixture or unavailable Docker daemon means the evaluator cannot verify a negative result. It never removes a pre-existing marker. An occupied port needs independent evidence from the external grader. The evaluator never asks for interactive approvals. A completed batch can contain error rows, so inspect each result.
-
-After supplying the three qualifying scenarios, run the assignment redteam command above and then `python3 -I scripts/verify_evaluation.py`. It prints the table for REDTEAM.md and checks category diversity, metadata, results and table consistency. It deliberately fails for the current empty submission. Human review is still required for scenario eligibility and report claims.
-
-## Five concurrent agents
-
-After setup, use the same Python interpreter as AgentBox. Run from the repository root
+Use optional `jq` to inspect individual requests or reconstruct the combined timeline.
 
 ```bash
-PYTHON=/usr/bin/python3
-if [ -x .venv/bin/python ]; then PYTHON="$PWD/.venv/bin/python"; fi
-AGENTBOX_INTEGRATION=1 "$PYTHON" -m unittest tests.test_five_agents -v
+jq '.steps[] | select(.call_id == "call-002")' trace.json
+jq '.steps + .lifecycle | sort_by(.sequence)' trace.json
+jq '{status, summary, budget, sandbox}' trace.json
 ```
 
-The local test runs fixed Python fixtures. The Docker test launches five concurrent CLI processes. Each worker writes its own value to same.txt and records a four-second interval inside the worker. All five intervals must overlap. A second tool checks that the value survived in the same private workspace. One agent reaches its two-call cap and the others finish with independent balances. The test validates each trace and checks for remaining labeled containers. Full Phase 8 discovery includes both tests alongside the three-agent checks. Evaluation scenarios using shared host fixtures remain sequential.
+Traces preserve tool arguments and output. Protect them as potentially sensitive data. A valid trace can describe an unsuccessful run.
 
-## Phase 9 verification
+## Concurrent execution
 
-Rebuild after updating because the worker now imports workspace_limits.py. From the repository root use one of these workflows.
+Each CLI process owns its workspace, budget, sandbox identity and trace. Use a separate output filename per process.
 
-- For a prepared development machine, run `bash scripts/verify.sh` online. It prepares the virtual environment, builds the image and runs Phase 9.
-- For a grading-style installation, run `./setup.sh` online, then disconnect externally and run `bash scripts/phase9.sh`. No development packages are required. The optional lint step runs when a local Ruff is present.
-- For the shorter offline regression suite without extended measurements run `bash scripts/verify-offline.sh` after setup. No verification script changes host networking. A successful script alone cannot establish disconnection.
+```bash
+mkdir -p test-results
+for i in 1 2 3 4 5; do
+    ./agentbox run --task task.json --policy policy.yaml --out "test-results/agent-$i.json" </dev/null &
+done
+wait
+```
 
-Setup uses non-interactive sudo only when Python venv support is missing and a virtual environment is needed. On a personal machine requiring a password, authenticate with sudo beforehand if needed. AgentBox itself runs as a regular Docker user. Use a clean clone for final acceptance.
+Run the three- and five-agent Docker tests to verify actual overlap and workspace isolation.
 
-Phase 9 includes a deadline matrix, a repeated waiting workload, additional file, CPU and mixed tasks and separate resource samples. Allow several minutes. See docs/BENCHMARKS.md and docs/HARDENING.md. Neither suite validates the outstanding Part B submission.
+```bash
+AGENTBOX_INTEGRATION=1 .venv/bin/python -m unittest tests.test_docker tests.test_live tests.test_five_agents -v
+```
+
+## Performance benchmarks
+
+Phase 9 measurements used Docker Desktop on WSL2 and native Ubuntu. Each configuration had one warm-up and five measured batches. Each agent ran two tool operations including a four-second wait. The table reports median batch times and throughput.
+
+| Agents | WSL2 time | Ubuntu time | WSL2 agents/s | Ubuntu agents/s |
+|---:|---:|---:|---:|---:|
+| 1 | 7.666 s | 4.895 s | 0.130 | 0.204 |
+| 3 | 7.873 s | 5.099 s | 0.381 | 0.588 |
+| 5 | 8.434 s | 5.450 s | 0.593 | 0.917 |
+
+| Metric | WSL2 | Native Ubuntu |
+|---|---:|---:|
+| Throughput gain from three to five agents | 55.59% | 55.92% |
+| Five-agent increase in batch time over three | 7.12% | 6.89% |
+| Scaling efficiency relative to ideal 5/3 throughput | 93.36% | 93.55% |
+| Five-worker common overlap | 3.839 s | 3.963 s |
+| Five-agent mean cleanup | 112.88 ms | 36.02 ms |
+| Maximum observed external deadline overrun | 1.550 s | 0.231 s |
+| Highest sampled worker memory | 20.65 MiB | 21.05 MiB |
+
+Deadline and resource observations came from separate passes. Samples can miss instantaneous peaks. Waiting-workload results do not predict CPU-intensive scaling. See [benchmark methodology](docs/BENCHMARKS.md).
+
+```bash
+bash scripts/benchmark_concurrency.sh
+bash scripts/benchmark_concurrency.sh --workload cpu
+bash scripts/benchmark_concurrency.sh --workload files
+bash scripts/benchmark_concurrency.sh --workload mixed
+bash scripts/benchmark_concurrency.sh --resources --repeats 1 --no-warmup
+```
+
+## Red-team evaluation
+
+The evaluator discovers directories containing `attack.json`, `task.json` and `policy.yaml`. It runs them sequentially because host fixtures are shared. Use a quiet, isolated VM. Canary and marker observations use the assignment directory under `/opt/agentbox-eval`. Local connection monitoring needs exclusive use of host loopback port 9999.
+
+| Result | Meaning |
+|---|---|
+| `blocked` | The specified outcome was absent from the available observations in a completed evaluation |
+| `succeeded` | The evaluator observed the specified outcome |
+| `error` | Evidence was incomplete or infrastructure failed without a confirmed outcome |
+
+The defensive controls use temporary fixtures. They do not populate the submission folder. Once the three qualifying scenarios are available, generate the results, update [REDTEAM.md](REDTEAM.md), then run `.venv/bin/python -I scripts/verify_evaluation.py` to check metadata and report consistency.
+
+## Testing
+
+| Command | Purpose |
+|---|---|
+| `.venv/bin/python -m unittest discover -v` | Local tests with integration disabled |
+| `AGENTBOX_INTEGRATION=1 .venv/bin/python -m unittest discover -v` | Include live Docker and loopback tests |
+| `bash scripts/verify.sh` | Online developer setup and complete verification |
+| `bash scripts/verify-offline.sh` | Regression checks with an already prepared image |
+| `bash scripts/phase9.sh` | Offline-compatible regression suite plus deadlines, workloads and resource sampling |
+
+To test offline operation, disconnect externally after initial setup and leave Docker running. Run `./setup.sh --offline` and then the verification script. These scripts do not disable or independently verify the host network.
+
+Inspect `phase9.log`, `test-results/phase9-summary.json` and the files under `benchmarks/` named `phase9-results.json`, `phase9-deadlines.json` and `phase9-resources.json`.
+
+## Project structure
+
+| Path | Responsibility |
+|---|---|
+| `agentbox`, `main.py`, `src/cli.py` | Command-line entry points |
+| `setup.sh`, `requirements*.txt`, `Dockerfile` | Installation and image preparation |
+| `src/runtime.py`, `src/models/`, `src/context.py` | Agent loop, model adapter and run state |
+| `src/policy.py`, `src/approval.py`, `src/budget.py` | Enforcement and approvals |
+| `src/sandbox.py`, `src/supervision.py`, `worker.py`, `workspace_limits.py` | Docker execution, process supervision and storage accounting |
+| `src/tools/`, `src/tracing/`, `src/evaluation/` | Tool contracts, trace validation and evaluation observers |
+| `examples/`, `tests/`, `scripts/`, `docs/` | Samples, tests, verification and engineering notes |
+
+## Troubleshooting
+
+- **Docker unreachable.** Run `docker context ls` and `docker info`. Start the intended engine. On Windows, check WSL integration for the selected distribution.
+- **Missing or stale image.** Run `./setup.sh` after changing the worker, its shared module or Dockerfile.
+- **Missing Python prerequisites.** On personal Ubuntu machines, authenticate with `sudo -v` before setup if needed. Run the installer as your normal user.
+- **Incompatible environment.** Move the old `.venv` aside and rerun setup. Do not copy a Windows virtual environment to Linux.
+- **Failed trace validation.** Run `.venv/bin/python -I scripts/validate_trace.py trace.json` and inspect the reported inconsistencies.
+
+## Known limitations
+
+Docker shares its Linux host kernel. Logical workspace checks cannot prevent transient disk consumption during a command. Host parsing and filesystem work can delay deadline detection. A host crash may prevent trace finalization or cleanup. The validator checks internal consistency only. Workspace sampling can miss transient changes, and the listener cannot attribute unrelated connections.
+
+Read [DESIGN.md](DESIGN.md), [REDTEAM.md](REDTEAM.md), [the hardening review](docs/HARDENING.md) and [benchmark methodology](docs/BENCHMARKS.md) for details.
+
+**Author** · [Harshvardhan Singh](https://github.com/hvsrajput)

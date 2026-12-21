@@ -136,16 +136,16 @@ class Setup(unittest.TestCase):
             bin_dir.mkdir(parents=True)
             docker = bin_dir/"docker"
             python = bin_dir/"python"
-            docker.write_text('#!/bin/sh\necho "$*" >> docker.log\n')
+            docker.write_text("#!/bin/sh\necho \"$*\" >> docker.log\nif [ \"$1\" = info ]; then echo linux; fi\n")
+            (root/"agentbox").touch(mode=0o755)
             python.write_text("""#!/bin/sh
-[ "$1 $2" = "-E -s" ] || exit 2
-case "$3 $4" in
-    "-c import yaml") test -e installed ;;
-    "-m pip")
-        if [ "$5" = install ]; then
-            test "$PIP_NO_INPUT" = 1 || exit 3
-            echo "$6" >> installed
-        fi ;;
+case "$*" in
+    *"pip install -r requirements.txt")
+        test "$PIP_NO_INPUT" = 1 || exit 3
+        test -e installed || echo PyYAML >> installed ;;
+    *"check_installation.py requirements.txt") test -e installed ;;
+    *"check_installation.py --smoke") echo smoke >> probes ;;
+    *"check_installation.py --cli"|*"pip --version"|*"-c "*) exit 0 ;;
     *) exit 4 ;;
 esac
 """)
@@ -157,6 +157,7 @@ esac
                                env={"PATH":str(bin_dir)+":"+os.defpath})
             self.assertEqual((root/"installed").read_text().splitlines(), ["PyYAML"])
             self.assertEqual((root/"docker.log").read_text().count("build -t"),2)
+            self.assertEqual((root/"probes").read_text().splitlines(), ["smoke", "smoke"])
 
     def test_offline_script_syntax(self):
         for name in ("verify", "phase9", "setup-dev", "verify-offline", "benchmark_concurrency"):

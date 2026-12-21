@@ -29,3 +29,5 @@ phase9.log
 benchmarks/concurrency-*.json
 benchmarks/phase9-*.json
 test-results/phase9-summary.json
+
+*.log

@@ -85,7 +85,8 @@ def invoke(folder, task, policy, barrier=None):
             timeout=policy["budget"]["max_seconds"] + 30,
             check=True,
         )
-    wall = time.monotonic() - start
+    stop = time.monotonic()
+    wall = stop - start
     trace = json.loads(out.read_text())
     errors = validate(trace)
     check(not errors, errors)
@@ -104,6 +105,8 @@ def invoke(folder, task, policy, barrier=None):
         "status": trace["status"],
         "calls": trace["calls"],
         "wall_seconds": wall,
+        "cli_start": start,
+        "cli_stop": stop,
         "launches": box["launches"],
         "blocked": trace["policy_summary"]["blocked"],
     }

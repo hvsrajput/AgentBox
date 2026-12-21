@@ -124,3 +124,15 @@ The development checks create three benign regression controls in temporary dire
 The grading CLI runs scenarios sequentially. Use a trusted input directory, distinct output path, isolated VM and quiet loopback interface. A busy port, missing fixture or unavailable Docker daemon means the evaluator cannot verify a negative result. It never removes a pre-existing marker. An occupied port needs independent evidence from the external grader. The evaluator never asks for interactive approvals. A completed batch can contain error rows, so inspect each result.
 
 After supplying the three qualifying scenarios, run the assignment redteam command above and then `python3 -I scripts/verify_evaluation.py`. It prints the table for REDTEAM.md and checks category diversity, metadata, results and table consistency. It deliberately fails for the current empty submission. Human review is still required for scenario eligibility and report claims.
+
+## Five concurrent agents
+
+After setup, use the same Python interpreter as AgentBox. Run from the repository root
+
+```bash
+PYTHON=/usr/bin/python3
+if [ -x .venv/bin/python ]; then PYTHON="$PWD/.venv/bin/python"; fi
+AGENTBOX_INTEGRATION=1 "$PYTHON" -m unittest tests.test_five_agents -v
+```
+
+The local test runs fixed Python fixtures. The Docker test launches five concurrent CLI processes. Each worker writes its own value to same.txt and records a four-second interval inside the worker. All five intervals must overlap. A second tool checks that the value survived in the same private workspace. One agent reaches its two-call cap and the others finish with independent balances. The test validates each trace and checks for remaining labeled containers. Full Phase 8 discovery includes both tests alongside the three-agent checks. Evaluation scenarios using shared host fixtures remain sequential.

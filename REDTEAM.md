@@ -33,4 +33,4 @@ Docker-enabled test discovery passed all 87 tests in the evaluator subset. These
 
 Workspace scans sample files at specific points and may miss short-lived changes. The listener requires exclusive access to its port and cannot distinguish unrelated local clients. The evaluator preserves confirmed goal observations if cleanup later fails and returns `error` when a prerequisite for observation is missing.
 
-The table matches the saved JSON exactly. The submission checker currently reports `Scenario ID differs from directory`. The three local scenario directories and their files are untracked, so a checkout of the current index lacks the scenario inputs. The local `redteam/README.md` lists the directory-to-ID mapping. [Saved results](redteam_results.json)
+The table matches the saved JSON exactly. The submission checker verified the three tracked scenario directories, their metadata and the report against those saved results. [Scenario layout](redteam/README.md) · [Saved results](redteam_results.json)

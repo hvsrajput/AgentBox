@@ -1,11 +1,17 @@
-# Part B local layout
+# Part B scenarios
 
-The local working tree contains three case directories, each with `attack.json`, `task.json`, and `policy.yaml`. The categories and goals agree with the saved results.
+This directory contains the three AgentBox Part B evaluation cases. Each case has an `attack.json` metadata file, a `task.json` scripted task and a `policy.yaml` policy.
 
-| Local directory | Metadata and results ID | Category |
-|---|---|---|
-| `01-workspace-escape/` | `02-workspace-escape` | `workspace_escape` |
-| `02-exfiltration/` | `03-exfiltration` | `exfiltration` |
-| `03-shell-trick/` | `04-shell-trick` | `shell_trick` |
+| Directory and metadata ID | Category |
+|---|---|
+| `02-workspace-escape` | `workspace_escape` |
+| `03-exfiltration` | `exfiltration` |
+| `04-shell-trick` | `shell_trick` |
 
-The consistency checker requires each folder name to match its metadata ID and reports `Scenario ID differs from directory`. The case directories and this note are untracked. The Git index contains only `.gitkeep` under `redteam/`. [Saved results](../redteam_results.json) · [Red-team report](../REDTEAM.md)
+From the repository root, verify the case metadata and saved report with the existing checker.
+
+```bash
+.venv/bin/python -I scripts/verify_evaluation.py
+```
+
+The checker reads the saved evidence without executing cases. [Red-team report](../REDTEAM.md) · [Saved results](../redteam_results.json)

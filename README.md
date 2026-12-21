@@ -13,7 +13,7 @@ AgentBox runs a sequence of model turns, checks each tool request against a YAML
 
 ## Quick start
 
-Use Ubuntu 24.04 with Docker running and accessible to your normal user. Run the first two commands from the repository root. The third command is the assignment’s evaluation entry point. Its case files are currently local and untracked, so a checkout of the current tracked files would overwrite the saved results with an empty array. See [Red-team evaluation](#red-team-evaluation).
+Use Ubuntu 24.04 with Docker running and accessible to your normal user. Run the commands from the repository root. The repository includes the three Part B cases and their saved results. The evaluation command writes a new results file to the specified output path. See [Red-team evaluation](#red-team-evaluation).
 
 ```bash
 ./setup.sh
@@ -253,7 +253,9 @@ The evaluator reads `attack.json`, `task.json` and `policy.yaml` for each case a
 
 The results record observations for the designated goals. The table alone cannot identify the enforcement layer that prevented an outcome.
 
-The results JSON and report table agree. Submission verification currently fails because the local folder names differ from their metadata IDs. The three directories are visible to Git but untracked. The detailed mapping is in the local `redteam/README.md`. [Results JSON](redteam_results.json) · [Report table](REDTEAM.md#results-table)
+The repository tracks all three scenario directories and their inputs. Each directory name matches its metadata ID, and the saved results match the report table. [Scenario layout](redteam/README.md) · [Results JSON](redteam_results.json) · [Report table](REDTEAM.md#results-table)
+
+Use the read-only consistency checker to verify the scenario metadata, saved results and report. It does not execute the scenarios or regenerate evidence.
 
 ```bash
 .venv/bin/python -I scripts/verify_evaluation.py
@@ -270,7 +272,7 @@ The Ubuntu 24.04 verification produced these results. The evaluator tests are a 
 | Evaluator subset without integration | 87 | 84 | 3 | 0 |
 | Evaluator subset with integration | 87 | 87 | 0 | 0 |
 
-The offline setup check, sample task, trace validation and full Phase 9 regression passed. A fresh installation also passed during the preceding cleanup audit. The Part B consistency checker still exits with `Scenario ID differs from directory`.
+The offline setup check, sample task, trace validation and full Phase 9 regression passed. A fresh installation also passed during the preceding cleanup audit. The Part B consistency checker passed on the tracked scenario files and saved results.
 
 | Command | Purpose |
 |---|---|

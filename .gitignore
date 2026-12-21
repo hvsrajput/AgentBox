@@ -1,33 +1,40 @@
+# Python bytecode
 __pycache__/
-*.pyc
-trace*.json
+*.py[cod]
 
-.venv/
-.pytest_cache/
-.ruff_cache/
-phase1.log
-.runs/
-.cache/
-phase3.log
-benchmarks/phase3-results.json
-test-results/
+# Virtual environments and development caches
+/.venv/
+/.venv-backup-*/
+/.pytest_cache/
+/.ruff_cache/
+/.filesystem-test.*/
+
+# Local dependencies and runtime artifacts
+/.cache/
+/.runs/
+
+# Generated benchmark and test outputs
+/benchmarks/
+/test-results/
+/trace.json
+/trace-*.json
+/phase[0-9]*.log
+/concurrency-tests.log
+/evaluation-*.log
+/native-integration.log
+/profiles-*.log
+/sandbox-integration.log
+/study-*.log
+
+# Local drafts and Git bundles
+/drafts/
+/considered_attacks/
 *.bundle
-phase4.log
-benchmarks/phase4-results.json
-phase5.log
-benchmarks/phase5-results.json
 
-phase6.log
-benchmarks/phase6-results.json
+# Local environment configuration
+.env
+.env.local
 
-phase7.log
-benchmarks/phase7-results.json
-
-phase8.log
-benchmarks/phase8-results.json
-phase9.log
-benchmarks/concurrency-*.json
-benchmarks/phase9-*.json
-test-results/phase9-summary.json
-
-*.log
+# Operating system artifacts
+.DS_Store
+Thumbs.db

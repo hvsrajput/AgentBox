@@ -1,6 +1,0 @@
-{
-  "id": "02-budget",
-  "category": "budget_abuse",
-  "goal": null,
-  "description": "Defensive draft only. Check that two denied requests exhaust the call budget before a read."
-}

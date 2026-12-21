@@ -1,4 +1,5 @@
 import argparse
+import tempfile
 from src.tracing.recorder import TraceRecorder
 from src.tracing.writer import write_atomic
 from src.tracing.validator import validate
@@ -9,7 +10,7 @@ from src.workspaces import workspace
 from src.config import read_inputs
 
 from src.runtime import run
-from src.evaluator import evaluate
+from src.evaluator import evaluate_all
 
 
 def main():
@@ -51,7 +52,12 @@ def main():
             output["status"] = "error"
             output["lifecycle"][-1]["status"] = "error"
     else:
-        output = [evaluate(d) for d in sorted(opts.dir.iterdir()) if d.is_dir() and not d.is_symlink()]
+        try:
+            with tempfile.TemporaryFile(dir=opts.out.parent):
+                pass
+            output = evaluate_all(opts.dir)
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"Cannot start evaluation: {exc}\n")
     try:
         write_atomic(opts.out, output)
     except (OSError, ValueError, TypeError) as exc:

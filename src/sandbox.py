@@ -1,4 +1,5 @@
 """Run-scoped execution. Persistent mode is for trusted benchmark fixtures only."""
+from workspace_limits import MAX_DEPTH, MAX_ENTRIES
 from dataclasses import asdict, dataclass
 from .tools.protocol import encode, decode
 import os
@@ -64,7 +65,8 @@ class SandboxManager:
         self.label = "io.agentbox.run=" + self.identity
         self.active = None
         self.metadata = {}
-        self.metrics = dict(backend="docker", configured_limits=asdict(config), sandbox_id=self.identity,
+        self.metrics = dict(backend="docker", configured_limits=dict(asdict(config), workspace_entries=MAX_ENTRIES,
+                                                 directory_depth=MAX_DEPTH), sandbox_id=self.identity,
                             execution_mode="persistent" if persistent else "disposable",
                             launches=0, cleanup_status="pending")
 

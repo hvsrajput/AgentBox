@@ -136,3 +136,15 @@ AGENTBOX_INTEGRATION=1 "$PYTHON" -m unittest tests.test_five_agents -v
 ```
 
 The local test runs fixed Python fixtures. The Docker test launches five concurrent CLI processes. Each worker writes its own value to same.txt and records a four-second interval inside the worker. All five intervals must overlap. A second tool checks that the value survived in the same private workspace. One agent reaches its two-call cap and the others finish with independent balances. The test validates each trace and checks for remaining labeled containers. Full Phase 8 discovery includes both tests alongside the three-agent checks. Evaluation scenarios using shared host fixtures remain sequential.
+
+## Phase 9 verification
+
+Rebuild after updating because the worker now imports workspace_limits.py. From the repository root use one of these workflows.
+
+- For a prepared development machine, run `bash scripts/verify.sh` online. It prepares the virtual environment, builds the image and runs Phase 9.
+- For a grading-style installation, run `./setup.sh` online, then disconnect externally and run `bash scripts/phase9.sh`. No development packages are required. The optional lint step runs when a local Ruff is present.
+- For the shorter offline regression suite without extended measurements run `bash scripts/verify-offline.sh` after setup. No verification script changes host networking. A successful script alone cannot establish disconnection.
+
+Setup uses non-interactive sudo only when Python venv support is missing and a virtual environment is needed. On a personal machine requiring a password, authenticate with sudo beforehand if needed. AgentBox itself runs as a regular Docker user. Use a clean clone for final acceptance.
+
+Phase 9 includes a deadline matrix, a repeated waiting workload, additional file, CPU and mixed tasks and separate resource samples. Allow several minutes. See docs/BENCHMARKS.md and docs/HARDENING.md. Neither suite validates the outstanding Part B submission.

@@ -21,6 +21,24 @@ def number(value):
     return type(value) in (float, int) and math.isfinite(value) and value >= 0
 
 
+def check_totals(b, term, total):
+    limit, cap = b["max_seconds"], b["max_tool_calls"]
+    used = b["execution_seconds"]
+    percent = 100*used/limit if limit else math.inf
+    expected = {
+        "call_utilization_percent": round(100*b["calls_used"]/cap, 3) if cap else None,
+        "time_utilization_percent": round(percent, 3) if math.isfinite(percent) else None,
+    }
+    for key, value in expected.items():
+        require(b[key] == value and (value is None or number(b[key])), key+" mismatch")
+    for actual, value, key in (
+        (b["remaining_seconds"], max(0, limit-used), "remaining time"),
+        (term["overrun_seconds"], max(0, total-limit), "overrun"),
+    ):
+        require(number(actual) and math.isclose(actual, value, abs_tol=1e-6, rel_tol=1e-12),
+                key+" mismatch")
+
+
 def validate(trace):
     try:
         check(trace)
@@ -172,6 +190,7 @@ def check(t):
         require(t["policy_summary"] == summarize(steps), "policy summary mismatch")
         for key in ("max_seconds", "max_tool_calls"):
             require(number(b[key]) and b[key] == t["policy"][key], "policy budget mismatch")
+        check_totals(b, term, t["elapsed_seconds"])
     else:
         require(status in ("error", "stopped") and not steps and t["errors"], "missing budget")
     if "sandbox" in t:

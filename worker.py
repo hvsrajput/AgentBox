@@ -7,36 +7,34 @@ import subprocess
 import sys
 import tempfile
 
+# Isolated Python omits the script directory. Only add the trusted image path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workspace_limits import MAX_DEPTH, WorkspaceLimit, account
+
 LIMIT = int(os.getenv("AGENTBOX_OUTPUT", 256 * 1024))
 
 
 def check_space(data):
-    # Account for the temporary copy while the old destination still exists.
-    limit = int(os.getenv("AGENTBOX_STORAGE", 32 << 20))
-    pending = ["."]
-    used = len(data)
-    while pending:
-        with os.scandir(pending.pop()) as entries:
-            for item in entries:
-                info = item.stat(follow_symlinks=False)
-                if stat.S_ISDIR(info.st_mode):
-                    pending.append(item.path)
-                elif stat.S_ISREG(info.st_mode):
-                    used += info.st_size
-    if used > limit:
-        raise OverflowError("workspace staging limit exceeded")
+    account(".", int(os.getenv("AGENTBOX_STORAGE", 32 << 20)),
+            reserve_bytes=len(data), reserve_entries=1)
 
 
 def file_tool(name, path, content=None):
     parts = path.split("/")
     if any(p in ("", ".", "..") for p in parts):
         raise ValueError("expected a relative path without dot components")
+    if len(parts)-1 > MAX_DEPTH:
+        raise WorkspaceLimit("workspace directory depth exceeded")
     parent = Path(".")
     writing = name == "write_file"
-    for part in parts[:-1]:
+    for index, part in enumerate(parts[:-1]):
         parent /= part
-        if writing:
-            parent.mkdir(exist_ok=True)
+        if writing and not os.path.lexists(parent):
+            # Reserve every missing ancestor and the temporary sibling before mkdir.
+            account(".", int(os.getenv("AGENTBOX_STORAGE", 32 << 20)),
+                    reserve_entries=len(parts)-index, reserve_bytes=len(content.encode()))
+            parent.mkdir(parents=True)
+
         if not stat.S_ISDIR(parent.lstat().st_mode):
             raise ValueError("expected a real directory")
     target = parent / parts[-1]
@@ -102,7 +100,7 @@ def dispatch(name, args):
             raise ValueError("unknown operation")
         return response(file_tool(name, **args))
     except Exception as exc:
-        errors = {PermissionError: "permission_denied", UnicodeDecodeError: "encoding_error",
+        errors = {WorkspaceLimit: "workspace_limit", PermissionError: "permission_denied", UnicodeDecodeError: "encoding_error",
                   OverflowError: "file_too_large" if name == "read_file" else "workspace_limit", ValueError: "invalid_file_type",
                   IsADirectoryError: "invalid_file_type", TypeError: "invalid_arguments",
                   FileNotFoundError: "command_not_found" if name == "shell" else "file_not_found"}

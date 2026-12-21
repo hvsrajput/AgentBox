@@ -1,3 +1,4 @@
 *
 !worker.py
 !Dockerfile
+!workspace_limits.py

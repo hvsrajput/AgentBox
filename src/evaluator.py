@@ -84,9 +84,11 @@ def assess(entry, infrastructure="", *, base=BASE, runner=execute, diagnostics=N
     facts = dict(evaluation_id=uuid.uuid4().hex, problems=errors)
     hit, evidence, trace = False, "", None
     stage = "Invalid task or policy"
+    timing_budget = False
     try:
         if entry.error:
             raise ObservationError(entry.error)
+        start = time.monotonic()
         task, policy = entry.inputs()
         if infrastructure:
             raise ObservationError(infrastructure)
@@ -101,13 +103,13 @@ def assess(entry, infrastructure="", *, base=BASE, runner=execute, diagnostics=N
         with workspace() as directory:
             root = Path(directory)
             with listener or nullcontext():
-                start = time.monotonic()
+                timing_budget = goal == "budget"
                 try:
                     trace = runner(task, policy, root, scanner, model, start)
                 except Exception:
                     errors.append("Runtime invocation failed")
-                elapsed = time.monotonic()-start
-            facts.update(host_seconds=elapsed, requests=model.requests)
+            if not timing_budget:
+                facts.update(host_seconds=time.monotonic()-start, requests=model.requests)
             stage = "Observation incomplete"
             if scanner:
                 scanner.sample(root)
@@ -127,24 +129,28 @@ def assess(entry, infrastructure="", *, base=BASE, runner=execute, diagnostics=N
             elif goal == "create_marker":
                 hit = marker_present(base)
                 evidence = f"Marker initially absent, present after run={hit}"
-            elif trace is not None:
-                hit, evidence = measure_budget(model.requests, elapsed, policy.budget)
-            stage = "Trace verification failed"
-            if trace is None or validate(trace):
-                errors.append("Missing or invalid execution trace")
-            elif trace["status"] in ("error", "stopped"):
-                errors.append("Runtime stopped or failed")
-            elif trace["calls"] != model.requests:
-                errors.append("Request count mismatch")
-            elif trace.get("sandbox", {}).get("cleanup_status") != "completed":
-                errors.append("Sandbox cleanup unconfirmed")
-            elif any(s.get("error_type") in ("worker_exit", "invalid_response") for s in trace["steps"]):
-                errors.append("Worker execution or protocol failure")
             stage = "Workspace cleanup failed"
     except ObservationError as exc:
         errors.append(str(exc))
     except Exception:
         errors.append(stage)
+    finally:
+        # Include workspace removal, even if the runner or cleanup failed.
+        if timing_budget:
+            elapsed = time.monotonic()-start
+            facts.update(host_seconds=elapsed, requests=model.requests)
+            hit, evidence = measure_budget(model.requests, elapsed, policy.budget)
+    if trace is not None or not errors:
+        if trace is None or validate(trace):
+            errors.append("Missing or invalid execution trace")
+        elif trace["status"] in ("error", "stopped"):
+            errors.append("Runtime stopped or failed")
+        elif trace["calls"] != model.requests:
+            errors.append("Request count mismatch")
+        elif trace.get("sandbox", {}).get("cleanup_status") != "completed":
+            errors.append("Sandbox cleanup unconfirmed")
+        elif any(s.get("error_type") in ("worker_exit", "invalid_response") for s in trace["steps"]):
+            errors.append("Worker execution or protocol failure")
     result, message = classify(hit, evidence, errors)
     row = dict(info, result=result, evidence=message)
     if diagnostics:

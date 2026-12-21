@@ -147,6 +147,7 @@ class Transport(unittest.TestCase):
                 box(Path(directory), "shell", ["ls"], time.monotonic()+20)
                 config = json.loads(subprocess.check_output(
                     ["docker", "inspect", box.active], timeout=10))[0]["HostConfig"]
+                self.assertEqual(config["NetworkMode"], "none")
                 self.assertEqual(config["NanoCpus"], 10**9)
                 self.assertEqual(config["Memory"], 192 << 20)
                 self.assertEqual(config["PidsLimit"], 48)

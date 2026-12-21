@@ -31,6 +31,18 @@ class Docker(unittest.TestCase):
             list(pool.map(check, range(3)))
 
     def test_container(self):
-        probe = "import os,socket; print(os.getuid(),os.getcwd(),sorted(n for _,n in socket.if_nameindex()))"
+        # Linux can list dormant tunnel devices even in a disconnected namespace.
+        probe = (
+            "import json,os,socket,pathlib; "
+            "net=pathlib.Path('/sys/class/net'); "
+            "flags={n:int((net/n/'flags').read_text(),16) for _,n in socket.if_nameindex()}; "
+            "print(json.dumps([os.getuid(),os.getcwd(),flags]))"
+        )
         result = self.launch([call("shell", command=f'python3 -c "{probe}"')])
-        self.assertEqual(result, [f"{os.getuid()} /work ['lo']\n"])
+        self.assertEqual(len(result), 1)
+        uid, cwd, flags = json.loads(result[0])
+        self.assertEqual(uid, os.getuid())
+        self.assertEqual(cwd, "/work")
+        iff_up, iff_loopback = 0x1, 0x8
+        self.assertTrue(flags["lo"] & iff_loopback, flags)
+        self.assertEqual({name for name, bits in flags.items() if bits & iff_up}, {"lo"}, flags)

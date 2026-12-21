@@ -8,14 +8,14 @@ Use the same clean Git revision on WSL2 and native Ubuntu. Run from the reposito
 .venv/bin/python -I scripts/study.py run --repeats 10
 ```
 
-The default matrix runs 5 scenarios × 3 agent counts × 10 repetitions, or 450 CLI executions per machine. Each CLI has a 90-second external timeout. Even repetitions reverse the batch order. All repetitions count, including cold starts. Use the same options on both systems. Examples for individual checks follow.
+The default matrix runs five scenarios at one, three and five agents over ten repetitions. That is 150 batches and 450 CLI executions per machine. Each CLI has a 90-second external timeout. Even repetitions reverse the batch order. All repetitions count, including cold starts. Use the same options on both systems.
 
 ```bash
 .venv/bin/python -I scripts/study.py run --scenarios onboarding --agents 1 --repeats 1
 .venv/bin/python -I scripts/study.py run --scenarios workspaces --agents 3 5 --repeats 3
 ```
 
-Profile B drives Profile A through the actual AgentBox CLI with closed stdin. Each invocation gets a distinct workspace. Checks include trace validation, Docker launch accounting and cleanup by label.
+The study runs the defensive profile fixtures through the AgentBox CLI with closed stdin. Each invocation gets a distinct workspace. Checks include trace validation, Docker launch accounting and cleanup by label.
 
 | Scenario | Expected outcome |
 |---|---|
@@ -29,7 +29,7 @@ These defensive tests do not populate Part B. Only the workspace fixture measure
 
 ## Compare
 
-Each run keeps its own evidence directory under test-results/studies. The latest finished report also replaces wsl.json or native.json, including a failed or partial selection. Copy both full reports into one directory before comparing.
+Each run keeps its own evidence directory under `test-results/studies/`. Git ignores these generated reports. The latest finished run also replaces `wsl.json` on WSL2 or `native.json` on native Ubuntu, including a failed run or partial selection. Save both matching full reports before comparing.
 
 ```bash
 .venv/bin/python -I scripts/study.py compare test-results/studies/wsl.json test-results/studies/native.json > comparison.csv

@@ -286,6 +286,19 @@ To test with the host disconnected, disconnect externally after initial setup an
 
 Inspect `phase9.log`, `test-results/phase9-summary.json` and the files under `benchmarks/` named `phase9-results.json`, `phase9-deadlines.json` and `phase9-resources.json`.
 
+## Part C — AgentBox Observability Console
+
+The optional console explains why an AgentBox execution proceeded, was denied, or stopped. It brings together the trace viewer, recorded replay, hypothetical policy simulation, live multi-agent monitoring, automated audit reports, and persistent terminal history.
+
+```bash
+./agentbox-console
+./agentbox-console --trace trace.json
+```
+
+Open `http://127.0.0.1:8765`. Import a saved trace or select a run from history. Replay follows recorded events and reconstructs file observations. The simulator calls the existing policy engine in memory with a hypothetical policy. The audit view links findings to evidence and exports JSON, Markdown, HTML, or a browser print view. Ctrl+C stops the console.
+
+For live monitoring and history, set `AGENTBOX_RECORD=1` in the terminal that launches AgentBox. Recording is off by default. An opted-in run can save its history while the console is closed, separately from the original output file. The console uses loopback HTTP and requires no network dependency at runtime. Historical inspection works without Docker. History has local retention limits and best-effort redaction. [Architecture, security boundaries, limitations, and demo](docs/OBSERVABILITY.md)
+
 ## Project structure
 
 | Path | Responsibility |

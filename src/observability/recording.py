@@ -1,4 +1,5 @@
 """Non-blocking recorder handoff, active only for explicitly opted-in CLI runs."""
+from datetime import datetime
 from queue import Empty, Full, Queue
 from threading import Event, Thread
 import json
@@ -7,6 +8,7 @@ import re
 import time
 
 from .storage import History
+from .termination import termination_code
 from .trace import MAX_TRACE, json_bytes, obj, text
 
 MAX_QUEUE = 128
@@ -125,7 +127,6 @@ class RecorderSink:
                     history.append(run,live,(time.time(),redact(operation),count,blocked,json.dumps(sorted(tools)),cleanup,task,maximum))
             if self.final is not None:
                 trace = self.final
-                budget = obj(trace.get("budget"))
                 data = json_bytes(redact_trace(trace))
                 if len(data)>MAX_TRACE or len(trace.get("steps", []))+len(trace.get("lifecycle", []))>12000:
                     data = None
@@ -133,8 +134,14 @@ class RecorderSink:
                 tools.update(text(step.get("tool")) for step in trace.get("steps",[]) if step.get("type")=="tool_call")
                 tools.discard("")
                 history.append(run,[],(time.time(),None,trace.get("calls",count),total,json.dumps(sorted(tools)),cleanup,task,maximum))
-                history.finish(run,str(trace["status"]),trace.get("elapsed_seconds"),budget.get("exhaustion_reason"),
-                               obj(trace.get("sandbox")).get("cleanup_status"),data)
+                recorded_start = trace.get("started_at")
+                if isinstance(recorded_start, str):
+                    try:
+                        started = datetime.fromisoformat(recorded_start).timestamp()
+                    except (ValueError, OverflowError):
+                        pass
+                history.finish(run,str(trace["status"]),trace.get("elapsed_seconds"),termination_code(trace),
+                               obj(trace.get("sandbox")).get("cleanup_status"),data,started=started)
         except Exception:
             # Local storage is best effort and never participates in enforcement.
             return

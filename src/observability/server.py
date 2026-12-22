@@ -1,7 +1,7 @@
 """Loopback-only read-only console. The only writes are imports and history removal."""
 import argparse
 from collections import OrderedDict
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -11,14 +11,16 @@ import sqlite3
 import sys
 from threading import BoundedSemaphore, Lock
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from .analysis import audit, audit_export, load_policy, simulate
+from .evaluations import Evaluations, MAX_REPORT, export_report
 from .storage import History, ROOT
 from .trace import ID, MAX_TRACE, decode, json_bytes, make_trace
 
 ASSETS = {"/": ("index.html","text/html"), "/style.css": ("style.css","text/css"), "/icon.svg": ("icon.svg","image/svg+xml"),
           "/app.js": ("app.js","text/javascript"), "/views.js": ("views.js","text/javascript"),
-          "/ui.js": ("ui.js","text/javascript")}
+          "/ui.js": ("ui.js","text/javascript"), "/evaluation.js": ("evaluation.js","text/javascript")}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self' blob:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 TERMINAL = ("completed","budget_exceeded","stopped","error")
@@ -35,13 +37,19 @@ def integer(value, maximum, minimum=0):
     return result
 
 
-def day(value, end=False):
+def day(value, end=False, zone="UTC"):
     if not value:
         return None
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",value):
         raise ValueError("Use an ISO date for history filters.")
-    timestamp = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
-    return (timestamp + timedelta(days=int(end))).timestamp()
+    if not re.fullmatch(r"[A-Za-z0-9_+\-]+(?:/[A-Za-z0-9_+\-]+){0,3}",zone) or len(zone)>80:
+        raise ValueError("Invalid display timezone.")
+    try:
+        tz = ZoneInfo(zone)
+        timestamp = (datetime.fromisoformat(value) + timedelta(days=int(end))).replace(tzinfo=tz)
+    except (ZoneInfoNotFoundError, OverflowError) as exc:
+        raise ValueError("The selected timezone or date is unavailable.") from exc
+    return timestamp.timestamp()
 
 
 class Runs:
@@ -75,7 +83,7 @@ class Runs:
         raise KeyError("Run not found. The record may have expired or lack a stored trace.")
 
     def list(self):
-        stored = self.history.list(size=30)["rows"] if self.history else []
+        stored = self.history.list(size=30,recover=False)["rows"] if self.history else []
         with self.lock:
             cached = [r.summary() for r in reversed(self.recent.values())]
         known = {r["key"] for r in cached}
@@ -97,14 +105,19 @@ class Console(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 16
 
-    def __init__(self, address, runs):
+    def __init__(self, address, runs, evaluations=None):
         if address[0] != "127.0.0.1":
             raise ValueError("The console accepts IPv4 loopback only.")
         self.runs = runs
+        self.evaluations = evaluations
         self.token = secrets.token_urlsafe(32)
         self.slots = BoundedSemaphore(12)
         super().__init__(address, Handler)
         self.hosts = {f"127.0.0.1:{self.server_port}",f"localhost:{self.server_port}"}
+
+    def service_actions(self):
+        if self.evaluations is not None:
+            self.evaluations.refresh()
 
     def get_request(self):
         sock, addr = super().get_request()
@@ -233,6 +246,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Select up to 50 valid history records.")
             runs.delete(ids)
             self.send(200,{"deleted":True})
+        elif path=="/api/evaluations/import" and self.server.evaluations is not None:
+            self.send(201,self.server.evaluations.save(self.body(MAX_REPORT),"import"))
         else:
             raise KeyError(path)
 
@@ -256,10 +271,33 @@ class Handler(BaseHTTPRequestHandler):
             if runs.history is None:
                 self.send(503,{"error":"History storage is unavailable."})
                 return
-            self.send(200,runs.history.list(q("search")[:180],q("status"),day(q("from")),day(q("to"),True),
+            zone = q("tz","UTC")
+            self.send(200,runs.history.list(q("search")[:180],q("status"),day(q("from"),zone=zone),day(q("to"),True,zone),
                                            q("tool"),q("sort"),integer(q("page","0"),999)))
+        elif path=="/api/evaluations" or path.startswith("/api/evaluations/"):
+            self.evaluation_route(path,q)
         else:
             self.run_route(path,q)
+
+    def evaluation_route(self, path, q):
+        store = self.server.evaluations
+        if store is None:
+            raise KeyError(path)
+        if path=="/api/evaluations":
+            if q("refresh")=="1":
+                store.refresh(force=True)
+            self.send(200,store.catalog())
+            return
+        parts = path.split("/")
+        if len(parts) not in (4,5) or len(parts)==5 and parts[4]!="export":
+            raise KeyError(path)
+        report,data = store.get(parts[3])
+        if len(parts)==4:
+            self.send(200,dict(report,rows=decode(data,MAX_REPORT)))
+        else:
+            format = q("format")
+            payload,mime = export_report(report,data,format)
+            self.send(200,payload,mime,download=f"{parts[3]}-report.{format}")
 
     def run_route(self, path, q):
         parts = path.strip("/").split("/")
@@ -298,6 +336,7 @@ def main():
     parser.add_argument("--host",choices=("127.0.0.1","localhost"),default="127.0.0.1")
     parser.add_argument("--trace",action="append",type=Path,default=[])
     parser.add_argument("--history-dir",type=Path)
+    parser.add_argument("--evaluation",type=Path,default=ROOT/"redteam_results.json")
     args = parser.parse_args()
     if not 1<=args.port<=65535:
         parser.error("Port must be between 1 and 65535.")
@@ -318,7 +357,7 @@ def main():
         except (ValueError,OSError) as exc:
             parser.error(f"Startup trace unavailable. {exc}")
     try:
-        with Console(("127.0.0.1",args.port),runs) as server:
+        with Console(("127.0.0.1",args.port),runs,Evaluations(args.evaluation,history)) as server:
             print(f"AgentBox Observability Console · http://127.0.0.1:{args.port}",flush=True)
             try:
                 server.serve_forever(poll_interval=.2)

@@ -1,11 +1,14 @@
 """Private, bounded SQLite history and a cursor-based live feed."""
 from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 import json
 import os
 import sqlite3
 import stat
 import time
+
+from .termination import LABELS, termination_code, termination_label, termination_source
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_FEED = 3000
@@ -21,6 +24,19 @@ CREATE TABLE IF NOT EXISTS events(
  payload TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS completed_order ON executions(finished DESC);
+"""
+NUMBER_SCHEMA = """
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS run_numbers (
+ number INTEGER PRIMARY KEY AUTOINCREMENT, run TEXT NOT NULL UNIQUE
+);
+CREATE TRIGGER IF NOT EXISTS assign_run_number AFTER INSERT ON executions
+ BEGIN INSERT INTO run_numbers(run) VALUES(new.id); END;
+CREATE TRIGGER IF NOT EXISTS remove_run_number AFTER DELETE ON executions
+ BEGIN DELETE FROM run_numbers WHERE run=old.id; END;
+INSERT INTO run_numbers(run) SELECT id FROM executions
+ WHERE NOT EXISTS (SELECT 1 FROM run_numbers WHERE run=id) ORDER BY started,id;
+COMMIT;
 """
 
 
@@ -74,6 +90,8 @@ class History:
             if mode != "wal":
                 conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='run_numbers'").fetchone():
+                conn.executescript(NUMBER_SCHEMA)
 
     def start(self, row):
         with self.connect() as conn:
@@ -89,12 +107,12 @@ class History:
             conn.execute("DELETE FROM events WHERE cursor <= (SELECT COALESCE(MAX(cursor),0)-? FROM events)",
                          (MAX_FEED,))
 
-    def finish(self, run, status, duration, termination, cleanup, trace):
+    def finish(self, run, status, duration, termination, cleanup, trace, *, started=None):
         now = time.time()
         with self.connect() as conn:
             conn.execute("""UPDATE executions SET status=?,duration=?,termination=?,cleanup=?,
-                            trace=?,updated=?,finished=? WHERE id=?""",
-                         (status,duration,termination,cleanup,trace,now,now,run))
+                            trace=?,started=COALESCE(?,started),updated=?,finished=? WHERE id=?""",
+                         (status,duration,termination,cleanup,trace,started,now,now,run))
             self.prune(conn, now)
 
     def prune(self, conn, now):
@@ -123,7 +141,28 @@ class History:
                 if deleted.rowcount:
                     conn.execute("DELETE FROM events WHERE run=?", (run,))
 
-    def list(self, query="", status="", since=None, until=None, tool="", sort="recent", page=0, size=20):
+    @lru_cache(maxsize=128)
+    def legacy_termination(self, run):
+        saved = self.saved(run)
+        if saved and saved["trace"]:
+            try:
+                trace = json.loads(saved["trace"])
+                return termination_code(trace) if isinstance(trace, dict) else None
+            except (ValueError, UnicodeError, RecursionError):
+                pass
+        return None
+
+    def run_details(self, row, recover=True):
+        result = dict(row)
+        code = result["termination"]
+        if code not in LABELS and recover and result["available"] and result["finished"] is not None:
+            code = self.legacy_termination(result["id"])
+        result.update(termination=termination_label(code), termination_code=code,
+                      termination_source=termination_source(code))
+        return result
+
+    def list(self, query="", status="", since=None, until=None, tool="", sort="recent", page=0, size=20,
+             recover=True):
         clauses = ["finished IS NOT NULL"]
         values = []
         if query:
@@ -146,10 +185,11 @@ class History:
         with self.connect() as conn:
             total = conn.execute(f"SELECT count(*) FROM executions WHERE {where}", values).fetchone()[0]
             rows = conn.execute(f"""SELECT id,task,status,started,finished,duration,calls,max_calls,blocked,
-                                    operation,termination,cleanup,tools,trace IS NOT NULL AS available
+                                    operation,termination,cleanup,tools,trace IS NOT NULL AS available,
+                                    (SELECT number FROM run_numbers WHERE run=id) AS number
                                     FROM executions WHERE {where} ORDER BY {order},id LIMIT ? OFFSET ?""",
                                 (*values,size,page*size)).fetchall()
-        return dict(total=total,rows=[dict(row) for row in rows])
+        return dict(total=total,rows=[self.run_details(row,recover) for row in rows])
 
     def monitor(self, after):
         with self.connect() as conn:
@@ -162,7 +202,7 @@ class History:
                                     FROM executions ORDER BY finished IS NOT NULL,started DESC LIMIT 100""").fetchall()
         rows = []
         for agent in agents:
-            row = dict(agent)
+            row = self.run_details(agent)
             pid = row.pop("pid")
             if row["finished"] is None:
                 try:

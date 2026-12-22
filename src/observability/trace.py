@@ -8,6 +8,7 @@ import re
 
 from ..config import unique
 from ..tracing.schema import VERSION
+from .termination import termination_code, termination_label, termination_source
 
 MAX_TRACE = 8 << 20
 MAX_EVENTS = 12_000
@@ -189,6 +190,7 @@ class Trace:
     def summary(self):
         raw = self.raw
         budget = obj(raw.get("budget"))
+        termination = termination_code(raw)
         return dict(key=self.key, run_id=text(raw.get("run_id")) or None,
                     task=self.task or text(raw.get("task"), 256) or None,
                     agent=text(raw.get("agent_id")) or None, source=self.source,
@@ -196,7 +198,8 @@ class Trace:
                     finished=text(raw.get("finished_at")) or None, duration=number(raw.get("elapsed_seconds")),
                     calls=number(raw.get("calls")), max_calls=number(budget.get("max_tool_calls")),
                     max_seconds=number(budget.get("max_seconds")), counts=dict(self.totals),
-                    termination=text(budget.get("exhaustion_reason")) or text(obj(raw.get("termination")).get("execution_status")) or None,
+                    termination=termination_label(termination), termination_code=termination,
+                    termination_source=termination_source(termination),
                     cleanup=text(obj(raw.get("sandbox")).get("cleanup_status")) or None,
                     event_count=len(self.events), ordered=self.ordered, policy=self.hypothetical())
 

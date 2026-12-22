@@ -263,7 +263,7 @@ Use the read-only consistency checker to verify the scenario metadata, saved res
 
 ## Testing
 
-The core baseline on Ubuntu 24.04 used commit `c7645cc`. The evaluator tests are a subset of discovery. The Part C branch adds 34 tests, including four host-loopback and Docker checks.
+The core baseline on Ubuntu 24.04 used commit `c7645cc`. The evaluator tests are a subset of discovery. The Part C branch adds 47 tests, including five host-loopback and Docker checks.
 
 | Suite | Discovered | Passed | Skipped | Failed |
 |---|---:|---:|---:|---:|
@@ -271,8 +271,8 @@ The core baseline on Ubuntu 24.04 used commit `c7645cc`. The evaluator tests are
 | Discovery with Docker and loopback integration | 396 | 396 | 0 | 0 |
 | Evaluator subset without integration | 87 | 84 | 3 | 0 |
 | Evaluator subset with integration | 87 | 87 | 0 | 0 |
-| Part C branch discovery | 430 | 414 | 16 | 0 |
-| Part C branch discovery with integration | 430 | 430 | 0 | 0 |
+| Part C branch discovery | 443 | 426 | 17 | 0 |
+| Part C branch discovery with integration | 443 | 443 | 0 | 0 |
 
 The offline setup check, sample task, trace validation and full Phase 9 regression passed. A fresh installation also passed during the preceding cleanup audit. The Part B consistency checker passed on the tracked scenario files and saved results.
 
@@ -290,16 +290,21 @@ Inspect `phase9.log`, `test-results/phase9-summary.json` and the files under `be
 
 ## Part C — AgentBox Observability Console
 
-The optional console explains why an AgentBox execution proceeded, was denied, or stopped. It brings together the trace viewer, recorded replay, hypothetical policy simulation, live multi-agent monitoring, automated audit reports, and persistent terminal history.
+The optional console explains why an AgentBox execution proceeded, was denied, or stopped. It brings together seven views: trace inspection, recorded replay, hypothetical policy simulation, live multi-agent monitoring, automated audits, Run History, and Evaluation.
 
 ```bash
 ./agentbox-console
 ./agentbox-console --trace trace.json
+./agentbox-console --evaluation redteam_results.json
 ```
 
 Open `http://127.0.0.1:8765`. Import a saved trace or select a run from history. Replay follows recorded events and reconstructs file observations. The simulator calls the existing policy engine in memory with a hypothetical policy. The audit view links findings to evidence and exports JSON, Markdown, HTML, or a browser print view. Ctrl+C stops the console.
 
-For live monitoring and history, set `AGENTBOX_RECORD=1` in the terminal that launches AgentBox. Recording is off by default. An opted-in run can save its history while the console is closed, separately from the original output file. The console uses loopback HTTP and requires no network dependency at runtime. Historical inspection works without Docker. History has local retention limits and best-effort redaction. [Architecture, security boundaries, limitations, and demo](docs/OBSERVABILITY.md)
+For live monitoring and history, set `AGENTBOX_RECORD=1` in the terminal that launches AgentBox. Recording is off by default. Each opted-in run retains a unique ID, even when runs share an output filename or the console is closed. Run History shows stable local run numbers, copyable full IDs, and termination evidence when available. The timezone selector applies across views and to history date filters.
+
+Evaluation reads the saved `redteam_results.json` by default and also accepts imported evaluator JSON. It keeps changed report snapshots under independent retention limits and exports recorded evidence as JSON, Markdown, HTML, or PDF through browser print. Its observed block rate excludes error outcomes. The result format does not record the evaluation execution time, so the console labels when it observed or imported each report.
+
+The console uses loopback HTTP and runs offline. Historical inspection works without Docker. History has local retention limits and best-effort redaction. [Architecture, security boundaries, limitations, and demo](docs/OBSERVABILITY.md)
 
 ## Project structure
 

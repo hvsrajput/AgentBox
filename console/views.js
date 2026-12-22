@@ -48,6 +48,8 @@ function inspector(e,a,{replay=false}={}) {
     label("Decision explanation"),notice(evidence??"No policy decision recorded for this event.",
       decision?.decision==="allowed"?"good":decision?.decision==="blocked"?"":"normal"),
     decision?.rule&&detail("Policy rule",decision.rule),
+    e.decisions.length>1&&e.decisions.slice(0,-1).map((other,index)=>detail(`Earlier decision ${index+1}`,
+      `${titleCase(other.decision)} · ${other.reason||"No recorded reason"}`)),
     detail("Elapsed time",time(e.elapsed)),e.timestamp&&detail("Timestamp",e.timestamp),
     detail("Budget charged",budget&&Number.isFinite(budget.calls_after)&&Number.isFinite(budget.calls_before) ?
       `${budget.calls_after-budget.calls_before} call` : e.kind==="llm"&&!e.call_id?"0 calls":"Not recorded"),
@@ -94,11 +96,13 @@ export function replayView(s,a) {
   const frames=s.frames?.events ?? [];
   const playback=[heading(2,"Execution replay","Inspect a recorded run, one decision at a time.",
     [runPicker(s,a),button("VIEW EVENT ↗",()=>a.toTrace(s.position),{disabled:!countAll})]),
-  metrics(["Current turn",ratio(countAll?s.position:null,countAll),"",e?.label||"Recorded event sequence"],
+  metrics(["Current turn",ratio(e?e.counts.turns??0:null,s.run?.counts.turns??null),"",
+    countAll?`Event ${s.position} of ${countAll} · ${e?.label??"Recorded sequence"}`:"Recorded model turns"],
     ["Calls charged",ratio(e?.counts.requests??(e?0:null),s.run?.max_calls),"","Including denied calls"],
     ["Blocked",e?count(e.counts.blocked??0):"—","orange","Cumulative recorded denials"],
     ["Elapsed",time(e?.elapsed),"",e?.elapsed==null?"Step-based when timing is unavailable":"Recorded elapsed time"])];
-  if(!countAll) return [...playback,noRun("Playback",a)];
+  if(!countAll) return [...playback,s.run?panel("Playback",
+    empty("No recorded events","This trace contains an empty event stream. Import another trace to use playback.")):noRun("Playback",a)];
   const timeline=h("div",{class:"steps",tabindex:"0","aria-label":"Replay frames"},
     frames.map(frame=>h("button",{type:"button",id:`frame-${frame.id}`,
       class:`step ${frame.id<=s.position?(frame.status==="blocked"?"denied":"checked"):""} ${frame.id===s.position?"focus":""}`,
@@ -162,7 +166,7 @@ export function policyView(s,a) {
     selected&&[h("div",{class:"line"}),label(byId(selected.event)),detail("Rule",selected.rule),
       detail("Recorded",selected.recorded_reason||"Not recorded"),detail("Calls charged",selected.charged),
       detail("Timing",selected.timing),notice(selected.reason,selected.changed?"":"normal")],
-    sim&&[notice(sim.changed?`${sim.changed} authorization decisions changed.`:"Comparable decisions match the recorded policy.",sim.changed?"":"normal"),
+    sim&&[notice(sim.changed?`${sim.changed} authorization decision${sim.changed===1?"":"s"} changed.`:"Comparable decisions match the recorded policy.",sim.changed?"":"normal"),
       label("Simulation scope"),paragraphs(sim.scope)],
     h("div",{class:"line"}),button("← RETURN TO ORIGINAL TRACE",a.returnTrace,{className:"full"}))))];
 }
@@ -220,11 +224,13 @@ export function monitorView(s,a) {
     instructions("Display controls affect only this view. AgentBox tool activity is separate from host terminal activity.")];
 }
 
-function donut(allowed,total) {
+function donut(allowed,denied,total) {
   const share=total?Math.min(1,allowed/total):null;
-  const box=h("div",{class:"ring",role:"img","aria-label":total?`${allowed} of ${total} requests allowed`:"No recorded requests"},
+  const deniedEnd=total?Math.min(1,(allowed+denied)/total):0;
+  const box=h("div",{class:"ring",role:"img","aria-label":total?
+    `${allowed} allowed, ${denied} denied, ${Math.max(0,total-allowed-denied)} without a final decision`:"No recorded requests"},
     h("div",null,h("strong",null,share===null?"—":`${allowed} / ${total}`),h("span",{class:"micro"},"ALLOWED")));
-  box.style.background=share===null?"#282828":`conic-gradient(var(--green) ${share*100}%, var(--accent) 0)`;
+  box.style.background=share===null?"#282828":`conic-gradient(var(--green) ${share*100}%, var(--accent) 0 ${deniedEnd*100}%, #282828 0)`;
   return box;
 }
 
@@ -239,7 +245,7 @@ export function auditView(s,a) {
   const total=counts.requests??0, allowed=counts.allowed??0, denied=counts.blocked??0;
   const pct=Number.isFinite(summary.calls)&&summary.max_calls>0 ? `${Math.round(summary.calls*100/summary.max_calls)}%` : "—";
   const selected=findings.find(f=>f.id===s.finding)??findings[0];
-  return [top,h("section",{class:"panel pad"},h("div",{class:"reporthero"},donut(allowed,total),
+  return [top,h("section",{class:"panel pad"},h("div",{class:"reporthero"},donut(allowed,denied,total),
     h("div",{class:"report-description"},h("div",{class:"eyebrow"},"[ EXECUTION SUMMARY ]"),
       h("h2",{class:"report-title"},`${titleCase(summary.status)}${denied?` · ${denied} denied`:""}`),
       paragraphs(r.scope),h("small",null,`${counts.failed??0} failed operations · ${counts.approvals??0} approval requests`)),

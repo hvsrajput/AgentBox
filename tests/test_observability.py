@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from src.observability.analysis import audit, audit_export, load_policy, simulate
-from src.observability.recording import RecorderSink, redact
+from src.observability.recording import RecorderSink, redact, redact_trace
 from src.observability.server import Console, Runs
 from src.observability.storage import History, MAX_FEED
 from src.observability.trace import MAX_TRACE, make_trace
@@ -208,6 +208,11 @@ class SimulationAuditTests(unittest.TestCase):
     def test_credential_redaction(self):
         value=redact({"password":"never-store","message":"token=private-token", "plain":"ordinary output"})
         self.assertEqual(value,{"password":"[redacted]","message":"token=[redacted]","plain":"ordinary output"})
+        raw={"steps":[dict(type="tool_call",call_id="call-001",args={"path":".env","content":"private"}),
+                      dict(type="llm",call_id="call-001",output="private"),
+                      dict(type="tool_result",call_id="call-001",result="private")]}
+        self.assertNotIn("private",json.dumps(redact_trace(raw)))
+        self.assertIn("private",json.dumps(raw))
 
 
 class StorageTests(unittest.TestCase):
@@ -318,6 +323,7 @@ class ApiTests(unittest.TestCase):
                                  ("/api/session",{"Origin":"http://external.invalid"})):
                 self.assertEqual(self.call(server,path,headers=headers)[0],403)
             self.assertEqual(self.call(server,"/api/runs",authenticated=False)[0],403)
+            self.assertEqual(self.call(server,"/api/traces/import","POST",b"{}",{"Origin":"http://external.invalid"})[0],403)
             self.assertEqual(self.call(server,"/etc/passwd")[0],404)
             self.assertEqual(self.call(server,"/api/runs/%2e%2e")[0],400)
             self.assertEqual(self.call(server,"/api/execute","POST",b"{}")[0],404)

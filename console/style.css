@@ -221,4 +221,4 @@ textarea{width:100%;min-height:100px;resize:vertical}
 .readable{overflow-wrap:anywhere}
 @media(max-width:850px){.titlecontent{flex:1 1 100%}.title .actions{margin-top:0}.event-list{max-height:530px}}
 @media(max-width:520px){.navigation a{font-size:10px}.search{width:125px}.title .actions select{max-width:180px}.topright>.status{font-size:9px}.event .badge{font-size:9px;padding:4px 5px}.filters{padding:7px 9px}.panelhead{padding:12px}.detail{gap:8px}.detail>span:last-child{min-width:0}}
-@media print{@page{margin:16mm}.panel,.finding{break-inside:avoid}.terminal{max-height:none}.eyebrow,.label{color:#444}.skip,.actions-block,dialog{display:none!important}}
+@media print{@page{margin:16mm}.panel,.finding{break-inside:avoid}.terminal{max-height:none}.eyebrow,.label{color:#444}.badge{background:#eee;color:#222;border-color:#aaa}.skip,.actions-block,dialog,#message{display:none!important}}

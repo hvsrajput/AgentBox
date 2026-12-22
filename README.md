@@ -263,7 +263,7 @@ Use the read-only consistency checker to verify the scenario metadata, saved res
 
 ## Testing
 
-The Ubuntu 24.04 verification produced these results. The evaluator tests are a subset of discovery.
+The core baseline on Ubuntu 24.04 used commit `c7645cc`. The evaluator tests are a subset of discovery. The Part C branch adds 34 tests, including four host-loopback and Docker checks.
 
 | Suite | Discovered | Passed | Skipped | Failed |
 |---|---:|---:|---:|---:|
@@ -271,6 +271,8 @@ The Ubuntu 24.04 verification produced these results. The evaluator tests are a 
 | Discovery with Docker and loopback integration | 396 | 396 | 0 | 0 |
 | Evaluator subset without integration | 87 | 84 | 3 | 0 |
 | Evaluator subset with integration | 87 | 87 | 0 | 0 |
+| Part C branch discovery | 430 | 414 | 16 | 0 |
+| Part C branch discovery with integration | 430 | 430 | 0 | 0 |
 
 The offline setup check, sample task, trace validation and full Phase 9 regression passed. A fresh installation also passed during the preceding cleanup audit. The Part B consistency checker passed on the tracked scenario files and saved results.
 

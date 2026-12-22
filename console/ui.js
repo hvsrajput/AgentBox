@@ -168,9 +168,20 @@ export function switchOption(title,description,on,change) {
   return h("label",{class:"option"},h("div",null,h("h3",null,title),h("small",{class:"mono"},description)),
     h("span",{class:"switch"},h("input",{type:"checkbox",checked:on,"aria-label":title,onchange:e=>change(e.target.checked)}),h("i")));
 }
-export function tabular(headers,body) {
-  return h("div",{class:"table-scroll",tabindex:"0"},h("table",null,
-    h("thead",null,h("tr",null,headers.map(t=>h("th",{scope:"col"},t)))),h("tbody",null,body)));
+export function tabular(headers,body,stacked=false) {
+  if (stacked) {
+    for(const row of body) {
+      row.setAttribute("role","row");
+      Array.from(row.cells).forEach((cell,i)=>{
+        cell.setAttribute("role","cell");
+        cell.dataset.label=headers[i];
+      });
+    }
+  }
+  return h("div",{class:"table-scroll",tabindex:"0"},h("table",{role:stacked?"table":null},
+    h("thead",{role:stacked?"rowgroup":null},h("tr",{role:stacked?"row":null},
+      headers.map(t=>h("th",{scope:"col",role:stacked?"columnheader":null},t)))),
+    h("tbody",{role:stacked?"rowgroup":null},body)));
 }
 export const cell = (child) => h("td",null,child);
 export const footer = (...children) => children.map(value=>h("span",null,value));

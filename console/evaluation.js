@@ -30,8 +30,10 @@ function distribution(summary) {
   return box;
 }
 
-function reportFacts(report) {
-  return [detail("Report ID",report.id),detail(acquired(report),wall(report.acquired)),
+function reportFacts(report, printable=false) {
+  const id=printable?report.id:h("span",{title:report.id,tabindex:"0","aria-label":report.id},
+    `${short(report.id)}…${report.id.slice(-8)}`);
+  return [detail("Report ID",id),detail(acquired(report),wall(report.acquired)),
     report.file_modified!==null&&detail("File modification time",wall(report.file_modified)),
     detail("Evaluation execution time",wall(report.executed_at)),detail("Storage format",report.format)];
 }
@@ -110,8 +112,8 @@ export function evaluationView(s,a) {
             f.result,v=>a.evaluationFilter("result",v)),
           select("Sort evaluation results","evaluation-sort",[["recorded","Recorded order"],["id","Scenario ID"],["category","Category"],["result","Result"]],
             f.sort,v=>a.evaluationFilter("sort",v)))),
-        rows.length?h("div",{class:"evaluation-table"},tabular(["Scenario ID","Category","Goal","Recorded result","Evidence","Details"],
-          rows.map(r=>rowOutput(r,s,a)))):
+        rows.length?h("div",{class:"evaluation-table stacked-table"},tabular(["Scenario ID","Category","Goal","Recorded result","Evidence","Details"],
+          rows.map(r=>rowOutput(r,s,a)),true)):
           !summary.total?empty("No scenarios were recorded.","The results array is empty. Import another report to inspect recorded outcomes."):
           empty(f.category?"No matching category":"No matching search results","Change the category, result, or scenario ID filter.")],
         button("ORIGINAL JSON ↗",a.evaluationJSON,{small:true}),footer(`${rows.length} OF ${summary.total} RESULTS`,"SAVED EVALUATOR OUTPUT")),
@@ -126,7 +128,7 @@ export function evaluationView(s,a) {
           h("p",null,summary.valid?`${summary.blocked} blocked out of ${summary.valid} valid outcomes. ${summary.error} errors excluded.`:
             `No valid evaluation outcomes. ${summary.error} errors.`),
           flex(verdict("blocked"),verdict("succeeded"),verdict("error")))))),
-      panel("Category summary",categoryTable(summary))),
+      panel("Category summary",h("div",{class:"evaluation-category-summary"},categoryTable(summary)))),
     h("div",{class:"gap evaluation-history"},historyPanel(catalog,report,a)),
     h("div",{class:"instruction"},LIMITS)];
 }
@@ -134,7 +136,7 @@ export function evaluationView(s,a) {
 export function printableEvaluation(report) {
   const {summary}=report;
   return h("article",{id:"evaluation-print"},h("h1",null,"AgentBox Evaluation"),h("p",null,LIMITS),
-    h("h2",null,"Report metadata and derived summary"),reportFacts(report),
+    h("h2",null,"Report metadata and derived summary"),reportFacts(report,true),
     detail("Total scenarios",summary.total),detail("Blocked",summary.blocked),detail("Succeeded",summary.succeeded),detail("Errors",summary.error),
     detail("Observed block rate",rate(summary.block_rate)),h("p",null,"Errors are excluded from the observed block rate."),
     h("h2",null,"Category breakdown"),categoryTable(summary),h("h2",null,"Recorded evidence"),

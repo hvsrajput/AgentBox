@@ -319,7 +319,7 @@ export function historyView(s,a) {
         h("label",{class:"flex small"},"To",field("To date","history-to",f.to,v=>a.historyFilter("to",v),{type:"date"})),
         select("Sort history","history-sort",[["recent","Newest first"],["oldest","Oldest first"],["duration","Longest duration"]],f.sort,v=>a.historyFilter("sort",v)))),
       s.historyProblem&&notice(s.historyProblem,""),
-      range?h("div",{class:"history-table"},tabular(["Select","Run","Task","Started","Status","Duration","Calls","Denied","Termination","Actions"],range)):
+      range?h("div",{class:"history-table stacked-table"},tabular(["Select","Run","Task","Started","Status","Duration","Calls","Denied","Termination","Actions"],range,true)):
         empty("No matching executions","Enable AGENTBOX_RECORD=1 before running AgentBox, or clear the history filters."),
       data?.total>20&&h("div",{class:"filters"},pagination(data.total,s.historyPage*20,20,a.historyPage,"history"))],
       null,footer(`DISPLAY TIMEZONE · ${timezone()}`,"AGENTBOX CLI ONLY"))];

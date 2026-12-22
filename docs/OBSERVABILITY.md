@@ -108,6 +108,8 @@ AGENTBOX_INTEGRATION=1 .venv/bin/python -m unittest tests.test_observability tes
 
 The integration suite uses harmless commands to check three and five concurrent CLI processes. The standard tests cover older and large synthetic traces, chronological replay, policy accounting, immutable evidence, audit exports, storage limits and persistence. HTTP tests cover host/origin validation, authorization, size limits and route boundaries. The Part B checker remains independent.
 
+With Playwright and Chrome already available, run `AGENTBOX_CHROME=/usr/bin/google-chrome .venv/bin/python scripts/verify_console_layout.py` to verify the seven views at eight viewport sizes. This optional browser check uses a temporary history database and exercises clipboard copy, duration display, and timezone-aware date filters.
+
 Prepare a real sample from one terminal. Choose a private temporary output directory accessible from your Docker context if you also place the repository there.
 
 ```bash

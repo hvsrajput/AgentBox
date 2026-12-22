@@ -122,6 +122,7 @@ class Trace:
     def index_events(self):
         running = Counter()
         last_decisions = {}
+        argument_search = {}
         for event in self.events:
             kind = event["kind"]
             item = event["raw"]
@@ -161,8 +162,10 @@ class Trace:
             elif kind == "tool_result":
                 hint = item.get("result")
             event["preview"] = text(hint, 260)
+            if call_id not in argument_search:
+                argument_search[call_id] = json_bytes(request.get("args")).decode()[:4096]
             event["search"] = " ".join((event["label"], event["tool"] or "", event["preview"],
-                                          json_bytes(request.get("args")).decode()[:1024])).casefold()
+                                          argument_search[call_id])).casefold()
             event["counts"] = dict(running)
         self.totals = running
 
@@ -201,6 +204,11 @@ class Trace:
         p = obj(self.raw.get("policy"))
         if not {"allowed_tools", "allowed_commands", "require_approval", "max_tool_calls", "max_seconds"} <= p.keys():
             return None
+        if any(not isinstance(p[key], list) or not all(isinstance(item,str) for item in p[key])
+               for key in ("allowed_tools","allowed_commands","require_approval")):
+            return None
+        if type(p["max_tool_calls"]) is not int or number(p["max_tool_calls"]) is None or number(p["max_seconds"]) is None:
+            return None
         return dict(tools=dict(allowed=p["allowed_tools"], shell=dict(allowed_commands=p["allowed_commands"]),
                                require_approval=p["require_approval"]),
                     budget=dict(max_tool_calls=p["max_tool_calls"], max_seconds=p["max_seconds"]))
@@ -231,12 +239,18 @@ class Trace:
         call = self.calls.get(event["call_id"], {})
         cutoff = len(self.events) if associated else index
         decisions = [e for e in call.get("decisions", []) if e["id"] <= cutoff]
-        return dict(self.compact(event), raw=event["raw"], decisions=[e["raw"] for e in decisions],
+        compact = self.compact(event)
+        if not associated and event["kind"]=="tool_call":
+            compact["status"] = "requested"
+        return dict(compact, raw=event["raw"], decisions=[e["raw"] for e in decisions],
+                    request_event=call["tool_call"]["id"] if "tool_call" in call else None,
                     request=call["tool_call"]["raw"] if "tool_call" in call and call["tool_call"]["id"] <= index else None,
                     dispatched=("tool_dispatched" in call and call["tool_dispatched"]["id"] <= cutoff) if self.ordered and call else None,
                     result=call["tool_result"]["raw"] if "tool_result" in call and call["tool_result"]["id"] <= cutoff else None,
                     errors=[err for err in self.raw.get("errors", []) if isinstance(err, dict)
-                            and event["call_id"] and err.get("call_id") == event["call_id"]]
+                            and event["call_id"] and err.get("call_id") == event["call_id"]
+                            and (associated or (number(err.get("elapsed_ms")) is not None
+                                 and event["elapsed"] is not None and err["elapsed_ms"] <= event["elapsed"]))]
                     if isinstance(self.raw.get("errors"), list) else [])
 
     def reconstruct(self, index):

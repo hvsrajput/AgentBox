@@ -87,7 +87,8 @@ def audit(trace):
 
     def add(title, classification, event, evidence, explanation, recommendation=None):
         findings.append(dict(id=f"F-{len(findings)+1:03}", title=title, classification=classification,
-                             event=event, evidence=evidence, explanation=explanation, recommendation=recommendation))
+                             event=event, call_id=trace.events[event-1]["call_id"] if event else None,
+                             evidence=evidence, explanation=explanation, recommendation=recommendation))
 
     blocked = Counter()
     for call in trace.calls.values():
@@ -149,7 +150,9 @@ def audit_export(report, format):
     entries = [(f["title"], f"Event {f['event']}" if f["event"] else "Run evidence", f["explanation"],
                 f["recommendation"] or "") for f in report["findings"]]
     if format == "md":
-        clean = lambda v: re.sub(r"[\r\n]+", " ", str(v)).replace("<", "&lt;").replace(">", "&gt;")
+        def clean(value):
+            line = re.sub(r"[\r\n]+"," ",str(value))
+            return re.sub(r"([\\`*_{}\[\]()#+.\-!|])",r"\\\1",html.escape(line,quote=False))
         lines = ["# AgentBox execution audit", "", report["scope"], "", report["privacy"], ""]
         lines.extend(f"- **{k}** · {clean(v)}" for k,v in fields)
         for title, source, reason, recommendation in entries:

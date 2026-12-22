@@ -49,7 +49,14 @@ class History:
                 raise ValueError("History database requires a private regular file.")
         finally:
             os.close(fd)
-        self.open_schema()
+        for attempt in range(3):
+            try:
+                self.open_schema()
+                break
+            except sqlite3.OperationalError as exc:
+                if attempt==2 or "locked" not in str(exc):
+                    raise
+                time.sleep(.05)
 
     @contextmanager
     def connect(self, wait=.35):

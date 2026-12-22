@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentBox Observability Console</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<header class="top">
+<a class="brand" href="#/trace" aria-label="AgentBox trace viewer"><svg viewBox="0 0 32 32" fill="none"><path d="M16 2 29 9.5v13L16 30 3 22.5v-13L16 2Z" stroke="#fff" stroke-width="2"/><path d="m3 9.5 13 7.4L29 9.5M16 17v13" stroke="#fff" stroke-width="2"/><path d="M16 6.3 22 10l-6 3.5-6-3.5Z" fill="#ff4b16"/></svg>
+<strong>AgentBox</strong><span class="divider desktop"></span><span class="eyebrow desktop">Observability console</span>
+</a>
+<div class="topright"><span id="connection" class="status" aria-live="polite">Connecting</span><button id="about">ABOUT ↗</button></div>
+</header>
+<nav class="navigation" id="nav" aria-label="Console views"></nav>
+<main id="content" tabindex="-1"></main>
+<footer><span>AGENTBOX / OBSERVABILITY CONSOLE</span><span id="source">Starting local console</span></footer>
+<dialog id="dialog" class="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="message" role="status" aria-live="polite"></div>
+<input type="file" id="trace-file" accept=".json,application/json" hidden>
+<input type="file" id="policy-file" accept=".yaml,.yml,.json,application/json,text/yaml" hidden>
+</body>
+</html>

@@ -16,7 +16,7 @@ from .analysis import audit, audit_export, load_policy, simulate
 from .storage import History, ROOT
 from .trace import ID, MAX_TRACE, decode, json_bytes, make_trace
 
-ASSETS = {"/": ("index.html","text/html"), "/style.css": ("style.css","text/css"),
+ASSETS = {"/": ("index.html","text/html"), "/style.css": ("style.css","text/css"), "/icon.svg": ("icon.svg","image/svg+xml"),
           "/app.js": ("app.js","text/javascript"), "/views.js": ("views.js","text/javascript"),
           "/ui.js": ("ui.js","text/javascript")}
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -98,6 +98,8 @@ class Console(ThreadingHTTPServer):
     request_queue_size = 16
 
     def __init__(self, address, runs):
+        if address[0] != "127.0.0.1":
+            raise ValueError("The console accepts IPv4 loopback only.")
         self.runs = runs
         self.token = secrets.token_urlsafe(32)
         self.slots = BoundedSemaphore(12)
@@ -185,6 +187,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.dispatch()
+
+    def do_OPTIONS(self):
+        self.send(405,{"error":"Cross-origin requests are unsupported."})
 
     def dispatch(self):
         try:

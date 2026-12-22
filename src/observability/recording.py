@@ -15,16 +15,40 @@ SENSITIVE = re.compile(
     r"[\s\"']*[:=][\s\"']*)(?:bearer\s+)?[^\s,;}\"']+|"
     r"\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|AKIA)[A-Za-z0-9_-]{12,}\b")
 KEY = re.compile(r"(?i)password|passwd|token|authorization|api[_-]?key|secret|cookie")
+PRIVATE_FILE = re.compile(r"(?i)(?:^|/)(?:\.env(?:\.[^/]+)?|id_(?:rsa|ed25519)|credentials|\.\w*history)$")
+PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")
 
 
 def redact(value):
     if isinstance(value, str):
-        return SENSITIVE.sub(lambda match:(match[1] or "")+"[redacted]",value)
+        return SENSITIVE.sub(lambda match:(match[1] or "")+"[redacted]",PRIVATE_KEY.sub("[redacted]",value))
     if isinstance(value, dict):
         return {key: "[redacted]" if KEY.search(key) else redact(item) for key,item in value.items()}
     if isinstance(value, list):
         return [redact(item) for item in value]
     return value
+
+
+def redact_trace(trace):
+    stored = redact(trace)
+    private_calls = set()
+    for event in stored.get("steps", []):
+        args = obj(event.get("args"))
+        path = args.get("path")
+        if (event.get("type") == "tool_call" and isinstance(path,str) and PRIVATE_FILE.search(path)
+                and event.get("call_id")):
+            private_calls.add(event["call_id"])
+            if "content" in args:
+                args["content"] = "[redacted]"
+    for event in stored.get("steps", []):
+        if event.get("call_id") not in private_calls:
+            continue
+        # The LLM envelope duplicates the arguments. Its serialized text is
+        # omitted for known sensitive paths to avoid a second copy.
+        for field in ("output","result"):
+            if field in event:
+                event[field] = "[redacted]"
+    return stored
 
 
 class RecorderSink:
@@ -102,10 +126,12 @@ class RecorderSink:
             if self.final is not None:
                 trace = self.final
                 budget = obj(trace.get("budget"))
-                data = json_bytes(redact(trace))
+                data = json_bytes(redact_trace(trace))
                 if len(data)>MAX_TRACE or len(trace.get("steps", []))+len(trace.get("lifecycle", []))>12000:
                     data = None
                 total = obj(trace.get("policy_summary")).get("blocked",blocked)
+                tools.update(text(step.get("tool")) for step in trace.get("steps",[]) if step.get("type")=="tool_call")
+                tools.discard("")
                 history.append(run,[],(time.time(),None,trace.get("calls",count),total,json.dumps(sorted(tools)),cleanup,task,maximum))
                 history.finish(run,str(trace["status"]),trace.get("elapsed_seconds"),budget.get("exhaustion_reason"),
                                obj(trace.get("sandbox")).get("cleanup_status"),data)

@@ -18,8 +18,60 @@ export const known = (value) => value ?? "Not recorded";
 export const titleCase = (value) => ({llm:"Model output", needs_approval:"Approval required",
   not_reached:"Not reached", invalid_request:"Invalid request", budget_exceeded:"Budget exceeded",
   unknown:"Unknown"}[value] ?? String(value || "Unknown").replaceAll("_"," ").replace(/^./, x=>x.toUpperCase()));
-export const time = (milliseconds) => Number.isFinite(milliseconds) ? `${(milliseconds/1000).toFixed(2)}s` : "Not recorded";
-export const wall = (seconds) => Number.isFinite(seconds) ? new Date(seconds*1000).toISOString().slice(0,19).replace("T"," ")+" UTC" : "Not recorded";
+export function time(milliseconds) {
+  if (!Number.isFinite(milliseconds) || milliseconds<0) return "Not recorded";
+  if (milliseconds<1 && milliseconds>0) return "<1 ms";
+  if (milliseconds<1000) return `${Math.min(999,Math.round(milliseconds))} ms`;
+  if (milliseconds<60000) return `${(Math.floor(milliseconds/10)/100).toFixed(2)} s`;
+  const seconds=Math.floor(milliseconds/1000);
+  const mins=Math.floor(seconds/60)%60;
+  const remainder=seconds%60;
+  if (seconds<3600) return `${mins}m ${remainder}s`;
+  return `${Math.floor(seconds/3600)}h ${String(mins).padStart(2,"0")}m ${String(remainder).padStart(2,"0")}s`;
+}
+export function duration(milliseconds) {
+  return h("span",{class:"duration",title:Number.isFinite(milliseconds)?`Recorded: ${milliseconds} ms`:null},time(milliseconds));
+}
+
+const zones = new Set(["local","UTC","Asia/Kolkata"]);
+function savedZone() {
+  try { return localStorage.getItem("agentbox-timezone"); } catch { return null; }
+}
+let displayZone=zones.has(savedZone())?savedZone():"local";
+const formatters=new Map();
+export const timezonePreference=()=>displayZone;
+export const timezone=()=>displayZone==="local"?Intl.DateTimeFormat().resolvedOptions().timeZone??"UTC":displayZone;
+export function setTimezone(zone) {
+  if (!zones.has(zone)) return;
+  displayZone=zone;
+  try { localStorage.setItem("agentbox-timezone",zone); } catch { /* Private window preference is in memory. */ }
+}
+function parts(date,options) {
+  const key=`${timezone()}${JSON.stringify(options)}`;
+  if (!formatters.has(key)) formatters.set(key,new Intl.DateTimeFormat("en-GB",{timeZone:timezone(),...options}));
+  return formatters.get(key).formatToParts(date);
+}
+export function dateDisplay(value) {
+  const date=typeof value==="number"?new Date(value*1000):typeof value==="string"?new Date(value):null;
+  if (!date||!Number.isFinite(date.getTime())) return null;
+  const day=parts(date,{day:"2-digit",month:"short",year:"numeric"}).map(p=>p.value).join("");
+  const clock=parts(date,{hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23",timeZoneName:"short"});
+  const short=clock.filter(p=>p.type!=="timeZoneName").map(p=>p.value).join("").trim();
+  const zone=timezone()==="Asia/Kolkata"?"IST":clock.find(p=>p.type==="timeZoneName").value;
+  return {day,clock:`${short} ${zone}`,canonical:typeof value==="string"&&value.endsWith("Z")?value:date.toISOString()};
+}
+export function timestampText(value) {
+  const d=dateDisplay(value);
+  return d?`${d.day}, ${d.clock}`:"Not recorded";
+}
+export function wall(value, format="full") {
+  const d=dateDisplay(value);
+  if (!d) return h("span",{class:"muted"},"Not recorded");
+  const pieces=format==="compact"?[h("span",null,d.day),h("span",null,d.clock)]:
+    format==="clock"?d.clock:`${d.day}, ${d.clock}`;
+  return h("time",{class:`timestamp timestamp-${format}`,datetime:d.canonical,title:`${d.canonical} UTC`},pieces);
+}
+export const shortRunId = id=>id.length>15?`${id.slice(0,8)}…${id.slice(-4)}`:id;
 export const count = (n) => Number.isFinite(n) ? String(n).padStart(2,"0") : "—";
 export const query = (values) => new URLSearchParams(values).toString();
 
@@ -44,8 +96,8 @@ export function icon(key) {
   return node;
 }
 export function button(label, action, options={}) {
-  const {primary,small,disabled,icon: glyph,id, className=""}=options;
-  return h("button",{type:"button",id,disabled:!!disabled,onclick:action,
+  const {primary,small,disabled,icon: glyph,id,ariaLabel,className=""}=options;
+  return h("button",{type:"button",id,"aria-label":ariaLabel,disabled:!!disabled,onclick:action,
     class:[primary&&"primary", small&&"smallbtn", glyph&&"icon-button",className].filter(Boolean).join(" ")},
     glyph&&icon(glyph),label);
 }
@@ -109,7 +161,7 @@ export function heading(index,name,description,actions) {
     }
   }
   return h("div",{class:"title row"},h("div",{class:"titlecontent"},
-    h("div",{class:"eyebrow"},`[ ${String(index).padStart(2,"0")} / 06 · AGENTBOX ]`),h("h1",null,name),h("p",null,description)),
+    h("div",{class:"eyebrow"},`[ ${String(index).padStart(2,"0")} / 07 · AGENTBOX ]`),h("h1",null,name),h("p",null,description)),
     h("div",{class:"actions"},actions),h("div",{class:"pattern","aria-hidden":"true"},canvas));
 }
 export function switchOption(title,description,on,change) {

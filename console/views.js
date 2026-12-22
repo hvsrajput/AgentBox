@@ -1,5 +1,5 @@
 import {$,h,icon,button,badge,panel,pad,row,flex,field,label,notice,detail,empty,metrics,ratio,
-  select,code,output,heading,switchOption,tabular,cell,footer,cap,known,titleCase,time,wall,count} from "./ui.js";
+  select,code,output,heading,switchOption,tabular,cell,footer,cap,known,titleCase,time,wall,count,duration,shortRunId,timezone} from "./ui.js";
 
 const grid = (...items) => h("div",{class:"grid"},items);
 const equal = (...items) => h("div",{class:"grid equal gap"},items);
@@ -30,12 +30,20 @@ function noRun(title,a) {
 }
 function traceMetrics(r) {
   const pct=Number.isFinite(r?.calls)&&r?.max_calls>0?`${Math.round(r.calls*100/r.max_calls)}% of call budget`:"Call budget accounting";
-  return metrics(["Run status",titleCase(r?.status),statusTone(r?.status),r?.termination||"Recorded outcome"],
+  return metrics(["Run status",titleCase(r?.status),statusTone(r?.status),termination(r,"Recorded outcome")],
     ["Tool calls",ratio(r?.calls,r?.max_calls),"",pct],
     ["Blocked",r?count(r.counts.blocked??0):"—","orange","Recorded policy denials"],
-    ["Duration",time(Number.isFinite(r?.duration)?r.duration*1000:null),"",r?.max_seconds==null?"Time limit not recorded":`${r.max_seconds}s time limit`]);
+    ["Duration",duration(Number.isFinite(r?.duration)?r.duration*1000:null),"",r?.max_seconds==null?"Time limit not recorded":`${time(r.max_seconds*1000)} time limit`]);
 }
-function inspector(e,a,{replay=false}={}) {
+function termination(run,fallback="Not recorded") {
+  const reason=run?.termination;
+  const source=run?.termination_source;
+  const label=reason&&source?.startsWith("Derived")?`${reason} (derived)`:reason;
+  return h("span",{title:source??"The saved record does not contain enough termination evidence.",
+    tabindex:reason?null:"0",class:reason?"":"muted"},label??fallback);
+}
+
+function inspector(e,a,{replay=false,run}={}) {
   if (!e) return empty("Select an event","Choose a recorded event to inspect the request, decision, and result.");
   const decision=e.decisions.at(-1);
   const args=e.request?.args ?? (e.kind==="llm"?{text:e.raw.output}:null);
@@ -50,14 +58,15 @@ function inspector(e,a,{replay=false}={}) {
     decision?.rule&&detail("Policy rule",decision.rule),
     e.decisions.length>1&&e.decisions.slice(0,-1).map((other,index)=>detail(`Earlier decision ${index+1}`,
       `${titleCase(other.decision)} · ${other.reason||"No recorded reason"}`)),
-    detail("Elapsed time",time(e.elapsed)),e.timestamp&&detail("Timestamp",e.timestamp),
+    detail("Elapsed time",duration(e.elapsed)),e.timestamp&&detail("Timestamp",wall(e.timestamp)),
     detail("Budget charged",budget&&Number.isFinite(budget.calls_after)&&Number.isFinite(budget.calls_before) ?
       `${budget.calls_after-budget.calls_before} call` : e.kind==="llm"&&!e.call_id?"0 calls":"Not recorded"),
     budget&&detail("Calls remaining",budget.calls_remaining),
+    Number.isFinite(budget?.seconds_remaining)&&detail("Time budget remaining",duration(budget.seconds_remaining*1000)),
     detail("Tool dispatched",e.dispatched===null?"Not recorded":e.dispatched?"Yes":"No"),
     e.errors.length>0&&[label("Recorded errors"),code(e.errors,true)],
     e.raw.error_type&&detail("Result classification",e.raw.error_type),
-    e.kind==="run_finished"&&detail("Termination status",titleCase(e.raw.status)),
+    e.kind==="run_finished"&&detail("Termination",termination(run)),
     h("div",{class:"gap"},output("Tool result",result)),
     !replay&&h("div",{class:"actions-block"},
       button("REPLAY FROM EVENT →",()=>a.jumpReplay(e.id),{small:true}),
@@ -80,7 +89,7 @@ export function traceView(s,a) {
         empty(t?"No matching events":"Loading events",t?"Clear the filter or try another search.":"Reading the selected execution.")),
       t?.total>100&&h("div",{class:"filters"},pagination(t.total,s.offset,100,a.tracePage,"events"))],
       null,footer(`${t?.total??0} EVENTS`,s.run.ordered?"ORDERED BY RECORDED SEQUENCE":"SOURCE ORDER · LEGACY TRACE")),
-    panel("Event inspector",inspector(e,a),e&&h("span",{class:"micro"},byId(e.id)))):noRun("Event timeline",a),
+    panel("Event inspector",inspector(e,a,{run:s.run}),e&&h("span",{class:"micro"},byId(e.id)))):noRun("Event timeline",a),
     instructions("Choose an event to inspect linked policy decisions, tool output, and budget evidence.")];
 }
 
@@ -88,7 +97,7 @@ function buttonEvent(e,selected,go) {
   return h("button",{type:"button",class:`event ${selected===e.id?"selected":""}`,
     "aria-pressed":String(selected===e.id),onclick:()=>go(e.id),id:`trace-event-${e.id}`},
     h("span",{class:"num"},count(e.id)),icon(toolIcon(e)),h("div",{class:"info"},h("b",null,e.label),h("small",null,e.preview)),
-    badge(e.status),h("span",{class:"stamp"},e.elapsed===null?"—":time(e.elapsed)));
+    badge(e.status),h("span",{class:"stamp"},e.elapsed===null?"—":duration(e.elapsed)));
 }
 
 export function replayView(s,a) {
@@ -100,7 +109,7 @@ export function replayView(s,a) {
     countAll?`Event ${s.position} of ${countAll} · ${e?.label??"Recorded sequence"}`:"Recorded model turns"],
     ["Calls charged",ratio(e?.counts.requests??(e?0:null),s.run?.max_calls),"","Including denied calls"],
     ["Blocked",e?count(e.counts.blocked??0):"—","orange","Cumulative recorded denials"],
-    ["Elapsed",time(e?.elapsed),"",e?.elapsed==null?"Step-based when timing is unavailable":"Recorded elapsed time"])];
+    ["Elapsed",duration(e?.elapsed),"",e?.elapsed==null?"Step-based when timing is unavailable":"Recorded elapsed time"])];
   if(!countAll) return [...playback,s.run?panel("Playback",
     empty("No recorded events","This trace contains an empty event stream. Import another trace to use playback.")):noRun("Playback",a)];
   const timeline=h("div",{class:"steps",tabindex:"0","aria-label":"Replay frames"},
@@ -119,7 +128,7 @@ export function replayView(s,a) {
       field("Jump to event","replay-jump",s.position,v=>a.seek(Number(v)),{type:"number",min:1,max:countAll,class:"field compact"})))),
     footer(status(s.playing?"Playing":s.position>=countAll?"Finished":"Paused",s.playing?"live":""),
       e?.elapsed==null?"STEP-BASED TIMING":"RECORDED TIMING")),
-    equal(panel("Current event",inspector(e,a,{replay:true})),panel("Workspace snapshot",pad(
+    equal(panel("Current event",inspector(e,a,{replay:true,run:s.run})),panel("Workspace snapshot",pad(
       label("Reconstructed workspace evidence"),paragraphs("Initial contents are unavailable unless recorded as file observations."),
       ...(e?.workspace.files??[]).map(file=>[row(h("span",{class:"mono readable"},file.path),badge(file.possibly_changed?"warning":"observed")),
         detail("Source",`${file.source} · event ${file.event}`),code(file.content+(file.truncated?"\n…":""))]),
@@ -181,8 +190,11 @@ function agentCard(agent,s,a,index) {
       h("div",{class:"bar","aria-hidden":"true"}),
     row(h("small",null,`Call budget ${known(agent.calls)} / ${known(agent.max_calls)} · ${agent.operation||"No active tool"}`),
       button(selected?"ALL LOGS":"VIEW LOGS ↗",()=>a.agent(selected?"":agent.id),{small:true,id:`agent-${agent.id}`})),
-    h("small",null,`Observed elapsed: ${time(Math.max(0,(agent.updated-agent.started)*1000))} · Cleanup: ${known(agent.cleanup)}`),
-    agent.termination&&detail("Termination",agent.termination),
+    h("small",null,Number.isFinite(agent.duration)?"Execution duration: ":"Observed elapsed: ",
+      duration(Number.isFinite(agent.duration)?agent.duration*1000:
+        Number.isFinite(agent.updated)&&Number.isFinite(agent.started)?Math.max(0,(agent.updated-agent.started)*1000):null),
+      ` · Cleanup: ${known(agent.cleanup)}`),
+    agent.finished&&detail("Termination",termination(agent)),
     agent.available&&h("div",{class:"actions-block gap"},
       button("TRACE",()=>a.open(agent.id,"trace"),{small:true}),button("REPLAY",()=>a.open(agent.id,"replay"),{small:true}),
       button("AUDIT",()=>a.open(agent.id,"audit"),{small:true})));
@@ -215,7 +227,7 @@ export function monitorView(s,a) {
           select("Filter by status","live-status",[["","All statuses"],...["allowed","blocked","needs_approval","completed","error"].map(v=>[v,titleCase(v)])],s.liveStatus,a.liveStatus),
           field("Search logs","live-search",s.liveSearch,a.liveSearch,{type:"search",placeholder:"Search logs",class:"field search"}))),
       h("div",{class:"terminal",id:"terminal",tabindex:"0","aria-label":"Recorded live events"},records.length?records.map(v=>
-        h("div",{class:"log"},h("span",{class:"time"},v.timestamp ? v.timestamp.slice(11,19):"—"),
+        h("div",{class:"log"},h("span",{class:"time"},v.timestamp ? wall(v.timestamp,"clock"):"—"),
           h("span",{class:"id"},cap(v.run,10)),h("span",{class:`text ${v.status==="blocked"?"red":statusTone(v.status)}`},
             `${titleCase(v.kind)}${v.tool?" · "+v.tool:""}${v.status?" · "+titleCase(v.status):""}${v.message?" · "+v.message:""}`))):
         empty("No matching events",s.agents.length?"Clear the local filters to see recorded activity.":"Waiting for AgentBox operations."))],
@@ -249,8 +261,9 @@ export function auditView(s,a) {
     h("div",{class:"report-description"},h("div",{class:"eyebrow"},"[ EXECUTION SUMMARY ]"),
       h("h2",{class:"report-title"},`${titleCase(summary.status)}${denied?` · ${denied} denied`:""}`),
       paragraphs(r.scope),h("small",null,`${counts.failed??0} failed operations · ${counts.approvals??0} approval requests`)),
-    h("div",null,detail("Run",summary.run_id),detail("Duration",time(Number.isFinite(summary.duration)?summary.duration*1000:null)),
-      detail("Termination",summary.termination),detail("Cleanup",summary.cleanup)))),
+    h("div",null,detail("Run",summary.run_id),detail("Duration",duration(Number.isFinite(summary.duration)?summary.duration*1000:null)),
+      detail("Started",wall(summary.started)),
+      detail("Termination",termination(summary)),detail("Cleanup",summary.cleanup)))),
     h("div",{class:"gap"},metrics(["Requests",count(total),"","Recorded tool requests"],["Permitted",count(allowed),"green","Final allow decisions"],
       ["Denied",count(denied),"orange","Final blocked decisions"],["Call budget",pct,"",`${known(summary.calls)} / ${known(summary.max_calls)} charged`])),
     equal(panel("Findings",pad(findings.length?findings.slice(s.auditOffset,s.auditOffset+40).map(f=>
@@ -266,20 +279,32 @@ export function auditView(s,a) {
     paragraphs("Downloads omit raw arguments, outputs, task labels and free-text evidence. Review reports before sharing."))))];
 }
 
+function historyActions(r,a) {
+  const actions=[["TRACE",()=>a.open(r.id,"trace")],["REPLAY",()=>a.open(r.id,"replay")],
+    ["POLICY",()=>a.open(r.id,"policy")],["AUDIT",()=>a.open(r.id,"audit")],["EXPORT",()=>a.exportTrace(r.id)]];
+  if (!r.available) return badge("unavailable");
+  const buttons=()=>actions.map(([name,action])=>button(name,action,{small:true}));
+  return [h("div",{class:"history-actions-wide"},buttons()),
+    h("details",{class:"history-actions-compact"},h("summary",null,"Actions ▾"),h("div",{class:"history-actions-stack"},buttons()))];
+}
+
 export function historyView(s,a) {
   const f=s.historyFilters, data=s.history, records=data?.rows??[];
   const range=records.length?records.map(r=>h("tr",null,
-    cell(h("input",{type:"checkbox",checked:s.marked.has(r.id),"aria-label":`Select run ${r.id}`,onchange:e=>a.mark(r.id,e.target.checked)})),
-    cell([h("b",null,r.task||"Task not recorded"),h("small",{class:"mono"},r.id),r.available?null:badge("unavailable")]),
-    cell(wall(r.started)),cell(badge(r.status)),cell(time(Number.isFinite(r.duration)?r.duration*1000:null)),
-    cell(`${known(r.calls)} / ${known(r.max_calls)} · ${r.blocked} denied`),cell(known(r.termination)),
-    cell(flex(button("TRACE",()=>a.open(r.id,"trace"),{small:true,disabled:!r.available}),
-      button("REPLAY",()=>a.open(r.id,"replay"),{small:true,disabled:!r.available}),
-      button("POLICY",()=>a.open(r.id,"policy"),{small:true,disabled:!r.available}),
-      button("AUDIT",()=>a.open(r.id,"audit"),{small:true,disabled:!r.available}),
-      button("EXPORT",()=>a.exportTrace(r.id),{small:true,disabled:!r.available}))))):null;
+    cell(h("input",{type:"checkbox",id:`select-${r.id}`,checked:s.marked.has(r.id),
+      "aria-label":`Select run ${r.id}`,onchange:e=>a.mark(r.id,e.target.checked)})),
+    cell(h("span",{class:"mono run-number"},Number.isInteger(r.number)?`#${String(r.number).padStart(4,"0")}`:"—")),
+    cell(h("div",{class:"history-task"},h("strong",null,r.task||"Task not recorded"),
+      h("div",{class:"history-id"},h("span",{class:"mono",title:r.id,"aria-label":`Full run identifier ${r.id}`,tabindex:"0"},
+        shortRunId(r.id)),button("COPY",()=>a.copy(r.id,"Run identifier"),
+          {small:true,id:`copy-${r.id}`,ariaLabel:"Copy full run identifier"})))),
+    cell(wall(r.started,"compact")),cell(badge(r.status)),cell(duration(Number.isFinite(r.duration)?r.duration*1000:null)),
+    cell(h("span",{class:"mono"},`${known(r.calls)} / ${known(r.max_calls)}`)),
+    cell(h("span",{class:r.blocked?"mono orange":"mono"},known(r.blocked))),cell(termination(r)),
+    cell(historyActions(r,a)))):null;
   return [heading(6,"Run history","Search and inspect locally retained AgentBox terminal executions.",
-    [button("IMPORT TRACE",a.importTrace,{icon:"file"}),button("DELETE SELECTED",a.confirmDelete,
+    [button("EVALUATION REPORTS →",()=>a.go("evaluation")),button("REFRESH",a.refreshHistory),
+     button("IMPORT TRACE",a.importTrace,{icon:"file"}),button("DELETE SELECTED",a.confirmDelete,
       {primary:true,disabled:!s.marked.size,id:"delete-records"})]),
     metrics(["Matching runs",data?count(data.total):"—","","Persisted executions"],
       ["On this page",count(records.length),"","20 records per page"],["Selected",count(s.marked.size),"orange","Records marked for deletion"],
@@ -294,8 +319,8 @@ export function historyView(s,a) {
         h("label",{class:"flex small"},"To",field("To date","history-to",f.to,v=>a.historyFilter("to",v),{type:"date"})),
         select("Sort history","history-sort",[["recent","Newest first"],["oldest","Oldest first"],["duration","Longest duration"]],f.sort,v=>a.historyFilter("sort",v)))),
       s.historyProblem&&notice(s.historyProblem,""),
-      range?tabular(["Select","Run","Started","Status","Duration","Calls","Termination","Open or export"],range):
+      range?h("div",{class:"history-table"},tabular(["Select","Run","Task","Started","Status","Duration","Calls","Denied","Termination","Actions"],range)):
         empty("No matching executions","Enable AGENTBOX_RECORD=1 before running AgentBox, or clear the history filters."),
       data?.total>20&&h("div",{class:"filters"},pagination(data.total,s.historyPage*20,20,a.historyPage,"history"))],
-      null,footer("TIMESTAMPS IN UTC","AGENTBOX CLI ONLY"))];
+      null,footer(`DISPLAY TIMEZONE · ${timezone()}`,"AGENTBOX CLI ONLY"))];
 }

@@ -1,10 +1,12 @@
-import {$,h,icon,button,code,empty,query,cap} from "./ui.js";
+import {$,h,icon,button,code,empty,query,cap,timezone,setTimezone,timezonePreference} from "./ui.js";
 import {traceView,replayView,policyView,monitorView,auditView,historyView} from "./views.js";
+import {evaluationView,printableEvaluation} from "./evaluation.js";
 
 const routes = [
   ["trace","Trace viewer","trace",traceView],["replay","Replay","replay",replayView],
   ["policy","Policy simulator","policy",policyView],["monitor","Live monitor","live",monitorView],
-  ["audit","Audit report","audit",auditView],["history","Run History","audit",historyView]
+  ["audit","Audit report","audit",auditView],["history","Run History","audit",historyView],
+  ["evaluation","Evaluation","policy",evaluationView]
 ];
 const defaultPolicy = () => ({tools:{allowed:[],shell:{allowed_commands:[]},require_approval:[]},
   budget:{max_tool_calls:0,max_seconds:0}});
@@ -15,13 +17,31 @@ const s = {
   audit:null, finding:null, auditOffset:0, focusFinding:null,
   agents:[], agent:"", logs:[], cursor:0, gap:false, pausedLogs:null, follow:true, liveType:"", liveStatus:"",
   liveSearch:"", liveProblem:"", history:null, historyEnabled:false, historyPage:0, historyProblem:"",
-  historyFilters:{search:"",status:"",tool:"",from:"",to:"",sort:"recent"}, marked:new Set(), connection:"Connecting"
+  historyFilters:{search:"",status:"",tool:"",from:"",to:"",sort:"recent"}, marked:new Set(), connection:"Connecting",
+  evalCatalog:null,evaluation:null,evalFollow:true,evalRequested:null,evalSelected:0,evalExpanded:new Set(),
+  evalProblem:"",evalFilters:{search:"",category:"",result:"",sort:"recorded"}
 };
 let token="", generation=0, choosing=0, replaySerial=0, policySerial=0, toastTimer, playbackTimer, requestTimer,
     monitorTimer, historyTimer, monitorRepeat=0, connecting, monitorActive=false, lastTimelineSelection;
 const revisions=new Map(), perRun=new Map();
 const runRoute=(suffix="")=>`/api/runs/${encodeURIComponent(s.run.key)}${suffix}`;
 const errorText=(err)=>cap(err?.message||"Local request failed.",260);
+const snapshot=(value)=>JSON.stringify(value);
+
+function rememberHistory(){
+  if(s.route!=="history")return;
+  window.history.replaceState({...window.history.state,agentboxHistory:{
+    filters:{...s.historyFilters},page:s.historyPage,marked:[...s.marked]}}, "");
+}
+function restoreHistory(){
+  const saved=window.history.state?.agentboxHistory;
+  if(!saved)return;
+  for(const key of Object.keys(s.historyFilters)){
+    if(typeof saved.filters?.[key]==="string")s.historyFilters[key]=saved.filters[key].slice(0,180);
+  }
+  if(Number.isInteger(saved.page)&&saved.page>=0&&saved.page<=999)s.historyPage=saved.page;
+  if(Array.isArray(saved.marked))s.marked=new Set(saved.marked.slice(0,50).filter(id=>typeof id==="string"));
+}
 
 function render() {
   const focused=document.activeElement;
@@ -31,6 +51,7 @@ function render() {
   const scroll=$("terminal")?.scrollTop??0;
   const frameScroll=document.querySelector(".steps")?.scrollLeft??0;
   const timelineScroll=document.querySelector(".event-list")?.scrollTop??0;
+  const tableScroll=document.querySelector(".table-scroll")?.scrollLeft??0;
   for(const link of $("nav").children) {
     const active=link.hash===`#/${s.route}`;
     link.classList.toggle("active",active);
@@ -39,9 +60,12 @@ function render() {
   }
   const connected=s.connection==="Online";
   $("connection").replaceChildren(h("i",{class:`dot ${connected?"g":s.connection==="Connecting"?"live":""}`}),s.connection);
-  $("source").textContent=`${s.run?.source??"Local console"} · ${connected?"Offline-capable · local connection":s.connection}`;
+  const source=s.route==="evaluation"?"Saved evaluator output":s.route==="history"?"Local execution history":s.run?.source??"Local console";
+  $("source").textContent=`${source} · ${connected?"Offline-capable · local connection":s.connection}`;
   const view=routes.find(([route])=>route===s.route)[3];
   $("content").replaceChildren(...view(s,actions).filter(Boolean));
+  const table=$("content").querySelector(".table-scroll");
+  if(table)table.scrollLeft=tableScroll;
   if(focusId&&!document.activeElement.closest("dialog")) {
     const next=$(focusId);
     if(next){
@@ -131,14 +155,21 @@ async function load(slot,path,apply,fail=err=>toast(errorText(err))) {
   revisions.set(slot,revision);
   try {
     const result=await api(path);
-    if(generation===current && revisions.get(slot)===revision){apply(result);render();return true;}
+    if(generation===current && revisions.get(slot)===revision){
+      if(apply(result)!==false)render();
+      return true;
+    }
   } catch(err) {
-    if(generation===current && revisions.get(slot)===revision){fail(err);render();}
+    if(generation===current && revisions.get(slot)===revision&&fail(err)!==false)render();
   }
   return false;
 }
 function updateRuns() {
-  return load("runs","/api/runs",data=>{s.runs=data.runs;});
+  return load("runs","/api/runs",data=>{
+    if(snapshot(data.runs)===snapshot(s.runs))return false;
+    s.runs=data.runs;
+    return s.route==="history"||s.route==="evaluation"?false:true;
+  });
 }
 function routeFromHash() {
   const name=location.hash.slice(2);
@@ -160,6 +191,7 @@ function switchRoute() {
   if(location.hash==="#content") return;
   stopped();
   s.route=route;
+  if(route==="history")rememberHistory();
   render();
   $("content").focus({preventScroll:true});
   window.scrollTo(0,0);
@@ -172,6 +204,7 @@ function loadPage() {
   }
   clearTimeout(monitorTimer);
   if(s.route==="history"){history();return;}
+  if(s.route==="evaluation"){refreshEvaluation();return;}
   if(!s.run)return;
   if(s.route==="trace") traceList();
   if(s.route==="replay") replayFrame();
@@ -322,8 +355,55 @@ async function monitor() {
 }
 function history() {
   if(s.route!=="history")return;
-  load("history",`/api/history?${query({...s.historyFilters,page:s.historyPage})}`,
-    data=>{s.history=data;s.historyProblem="";},err=>{s.historyProblem=errorText(err);});
+  return load("history",`/api/history?${query({...s.historyFilters,page:s.historyPage,tz:timezone()})}`,
+    data=>{
+      if(s.route!=="history")return false;
+      const changed=s.historyProblem||snapshot(s.history)!==snapshot(data);
+      s.history=data;s.historyProblem="";
+      return !!changed;
+    },err=>{
+      const message=errorText(err),changed=s.historyProblem!==message;
+      s.historyProblem=message;
+      return changed&&s.route==="history";
+    });
+}
+async function refreshEvaluation(force=false) {
+  if(s.route!=="evaluation")return;
+  let next=null;
+  const received=await load("evaluation-catalog",`/api/evaluations${force?"?refresh=1":""}`,data=>{
+    if(s.route!=="evaluation")return false;
+    const changed=s.evalProblem||snapshot(s.evalCatalog)!==snapshot(data);
+    s.evalCatalog=data;s.evalProblem="";
+    next=s.evalFollow?(data.latest??data.reports[0]?.id):s.evalRequested;
+    if(!data.reports.some(r=>r.id===next))next=data.latest??data.reports[0]?.id;
+    if(!next){s.evaluation=null;s.evalSelected=0;}
+    return !!changed;
+  },err=>{
+    const message=errorText(err),changed=s.evalProblem!==message;
+    s.evalProblem=message;
+    return changed;
+  });
+  if(received&&next&&next!==s.evaluation?.id&&s.route==="evaluation"){
+    const following=s.evalFollow, requested=s.evalRequested;
+    await load("evaluation-detail",`/api/evaluations/${encodeURIComponent(next)}`,data=>{
+      if(s.route!=="evaluation")return false;
+      if(following!==s.evalFollow||(!following&&requested!==s.evalRequested))return false;
+      s.evaluation=data;s.evalRequested=data.id;s.evalSelected=0;s.evalExpanded.clear();
+    });
+  }
+}
+function evaluationRoute(format) {
+  return `/api/evaluations/${s.evaluation.id}/export?${query({format})}`;
+}
+async function importEvaluation(file) {
+  if(!file)return;
+  if(file.size>1024*1024){toast("Evaluation report exceeds 1 MiB.");return;}
+  try {
+    const report=await api("/api/evaluations/import",{raw:file});
+    s.evalFollow=false;s.evalRequested=report.id;
+    go("evaluation");
+    toast("Evaluation snapshot available");
+  }catch(err){dialog("Evaluation import failed",empty("Check the results file",errorText(err)));}
 }
 function exportBlob(blob,filename){
   const url=URL.createObjectURL(blob);
@@ -356,8 +436,8 @@ const actions={
     dialog("Recorded trace JSON",[code(raw,true),button("DOWNLOAD TRACE",()=>actions.exportTrace(key),{icon:"download"})]);
   }catch(err){toast(errorText(err));}},
   exportTrace:key=>download(`/api/runs/${encodeURIComponent(key)}/raw`,`${key}-trace.json`),
-  copy:async value=>{try{await navigator.clipboard.writeText(value);toast("Arguments copied");}
-    catch{dialog("Copy request arguments",h("textarea",{class:"field",readonly:true,value}));}},
+  copy:async (value,subject="Arguments")=>{try{await navigator.clipboard.writeText(value);toast(`${subject} copied`);}
+    catch{dialog(`Copy ${subject.toLowerCase()}`,h("textarea",{class:"field",readonly:true,value,"aria-label":subject}));}},
   filter:value=>{s.filter=value;s.offset=0;traceList();},
   search:value=>{s.search=value;s.offset=0;clearTimeout(requestTimer);requestTimer=setTimeout(traceList,200);},
   tracePage:offset=>{s.offset=offset;traceList();},
@@ -385,16 +465,18 @@ const actions={
   liveSearch:value=>{s.liveSearch=value;render();},
   historyFilter:(field,value)=>{
     s.historyFilters[field]=value;s.historyPage=0;s.marked.clear();
+    rememberHistory();
     clearTimeout(historyTimer);historyTimer=setTimeout(history,180);
   },
-  historyPage:offset=>{s.historyPage=Math.floor(offset/20);history();},
-  mark:(id,marked)=>{marked?s.marked.add(id):s.marked.delete(id);render();},
+  historyPage:offset=>{s.historyPage=Math.floor(offset/20);rememberHistory();history();},
+  mark:(id,marked)=>{marked?s.marked.add(id):s.marked.delete(id);rememberHistory();render();},
+  refreshHistory:history,
   confirmDelete:()=>{
     const ids=[...s.marked];
     dialog("Delete selected history records",[
       h("p",null,`Delete ${ids.length} saved record(s) from local history? Original trace files stay on disk.`),
       button("DELETE HISTORY RECORDS",async()=>{
-        try{await api("/api/history/delete",{body:{ids}});s.marked.clear();$("dialog").close();s.historyPage=0;
+        try{await api("/api/history/delete",{body:{ids}});s.marked.clear();$("dialog").close();s.historyPage=0;rememberHistory();
           if(ids.includes(s.run?.key))stopRun();await updateRuns();history();toast("History records removed");}
         catch(err){toast(errorText(err));}
       },{primary:true})," ",button("CANCEL",()=>$("dialog").close())]);
@@ -404,11 +486,37 @@ const actions={
   auditPage:offset=>{s.auditOffset=offset;render();},
   auditJSON:async()=>{try{dialog("Structured audit report",code(await api(runRoute("/audit?format=json")),true));}
     catch(err){toast(errorText(err));}},
-  auditExport:format=>download(runRoute(`/audit?format=${format}`),`${s.run.key}-audit.${format}`)
+  auditExport:format=>download(runRoute(`/audit?format=${format}`),`${s.run.key}-audit.${format}`),
+  refreshEvaluation,
+  importEvaluation:()=>$("evaluation-file").click(),
+  evaluationReport:id=>{s.evalFollow=!id;s.evalRequested=id;refreshEvaluation();},
+  evaluationFilter:(field,value)=>{s.evalFilters[field]=value;render();},
+  evaluationSelect:index=>{s.evalSelected=index;render();},
+  evaluationExpand:(index,open)=>{open?s.evalExpanded.add(index):s.evalExpanded.delete(index);},
+  evaluationJSON:async()=>{
+    try{dialog("Original evaluation JSON",[code(await api(evaluationRoute("json"),{mode:"text"})),
+      button("DOWNLOAD ORIGINAL",()=>actions.evaluationExport("json"),{icon:"download"})]);}
+    catch(err){toast(errorText(err));}
+  },
+  evaluationExport:format=>download(evaluationRoute(format),`${s.evaluation.id}-report.${format}`),
+  evaluationDownloads:()=>dialog("Export evaluation report",[
+    h("p",null,"Exports include recorded evidence. Review the report before sharing."),
+    h("div",{class:"actions-block"},["json","md","html"].map(format=>button(format.toUpperCase(),
+      ()=>actions.evaluationExport(format),{icon:"download"})),
+    button("PRINT / PDF",()=>{
+      $("dialog").close();
+      const printable=printableEvaluation(s.evaluation);
+      document.body.append(printable);
+      try{window.print();}finally{printable.remove();}
+    },{icon:"download"}))
+  ])
 };
 
 for(const [id,name,glyph] of routes) $("nav").append(h("a",{href:`#/${id}`},icon(glyph),name));
 $("trace-file").addEventListener("change",e=>{const file=e.target.files[0];e.target.value="";importTrace(file);});
+$("evaluation-file").addEventListener("change",e=>{const file=e.target.files[0];e.target.value="";importEvaluation(file);});
+$("timezone").value=timezonePreference();
+$("timezone").addEventListener("change",e=>{setTimezone(e.target.value);render();if(s.route==="history")history();});
 $("policy-file").addEventListener("change",async e=>{
   const file=e.target.files[0];e.target.value="";
   if(!file)return;
@@ -428,7 +536,7 @@ document.addEventListener("keydown",event=>{
 window.addEventListener("beforeunload",()=>{stopped();clearTimeout(monitorTimer);});
 
 async function start() {
-  s.route=routeFromHash();render();
+  s.route=routeFromHash();if(s.route==="history")restoreHistory();render();
   try{
     await session();
     await updateRuns();
@@ -445,6 +553,10 @@ setInterval(async()=>{
     const offline=s.connection!=="Online";
     if(offline)s.connection="Reconnecting";
     await session();
-    if(offline||s.route==="history"){await updateRuns();loadPage();}else render();
+    if(offline){await updateRuns();render();loadPage();}
   }catch{s.connection="Disconnected";render();}
 },12000);
+setInterval(()=>{
+  if(s.route==="history")history();
+  if(s.route==="evaluation")refreshEvaluation();
+},2500);

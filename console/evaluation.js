@@ -89,7 +89,7 @@ export function evaluationView(s,a) {
   const rows=visibleRows(report,s);
   const available=catalog?.reports??[];
   const labelFor=(r)=>`${short(r.id)} · ${timestampText(r.acquired)}`;
-  const options=[["","Latest configured report"],...available.map(r=>[r.id,labelFor(r)])];
+  const options=[["","Latest report"],...available.map(r=>[r.id,labelFor(r)])];
   return [heading(7,"Evaluation","Inspect recorded evaluation outcomes and supporting evidence.",[
     select("Evaluation report","evaluation-report",options,s.evalFollow?"":report?.id??s.evalRequested??"",a.evaluationReport),
     button("REFRESH RESULTS",()=>a.refreshEvaluation(true),{id:"evaluation-refresh"}),

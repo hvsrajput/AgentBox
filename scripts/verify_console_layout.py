@@ -47,11 +47,12 @@ def verify(url, run_id):
     with sync_playwright() as playwright:
         chrome = os.getenv("AGENTBOX_CHROME")
         browser = playwright.chromium.launch(executable_path=chrome)
-        context = browser.new_context(timezone_id="America/New_York",
+        context = browser.new_context(viewport={"width": 1440, "height": 900},
+                                      timezone_id="America/New_York",
                                       permissions=["clipboard-read", "clipboard-write"])
         context.route("**/*", lambda route: route.continue_()
                       if route.request.url.startswith(f"{url}/") else route.abort())
-        page = context.new_page(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.goto(f"{url}/#/history")
@@ -84,6 +85,13 @@ def verify(url, run_id):
                 if route == "evaluation":
                     expect(page.locator(".metrics").get_by_text("03", exact=True)).to_have_count(2)
                     expect(page.locator("#eval-row-0")).to_be_visible()
+        page.evaluate("""() => {
+            window.print = () => document.body.dataset.printed =
+                document.querySelector('#evaluation-print').textContent;
+        }""")
+        page.get_by_role("button", name="EXPORT REPORT").click()
+        page.get_by_role("button", name="PRINT / PDF").click()
+        assert "Host listener accepted 0 connections" in page.locator("body").get_attribute("data-printed")
         assert not errors, errors
         print("56 view/viewport combinations, history IDs, clipboard, duration and timezone filters verified.")
 

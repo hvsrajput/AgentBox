@@ -276,6 +276,7 @@ textarea{width:100%;min-height:100px;resize:vertical}
   .evaluation-table td:nth-child(4){grid-area:3 / 1}
   .evaluation-table td:nth-child(5){grid-area:4 / 1 / 5 / 3}
   .evaluation-table td:nth-child(6){grid-area:3 / 2;align-self:end;justify-self:end}
+  .evaluation-category-summary table{min-width:0}
   .evaluation-category-summary th,.evaluation-category-summary td{padding:8px 5px;font-size:10px;white-space:normal}
 }
 @media print{.evaluation-table .table-scroll{overflow:visible}.evaluation-table table{min-width:0}.filters,.evaluation-history,.print-hide{display:none!important}.evidence-cell{color:#000}}

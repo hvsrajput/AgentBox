@@ -52,14 +52,27 @@ Replay and simulation use recorded evidence alone. No browser route dispatches a
 
 ## Opt-in recording
 
+In the first terminal, run `./agentbox-console` and open `http://127.0.0.1:8765`. In the second terminal, enable recording for that session and launch the sample.
+
 ```bash
 export AGENTBOX_RECORD=1
 ./agentbox run --task task.json --policy policy.yaml --out trace.json
 ```
 
-The export applies to the current terminal and its children. Add it to the shell profile if you want recording enabled in future terminal sessions. Use `unset AGENTBOX_RECORD` to disable it. Each run retains its own UUID even if its original output path is reused. The recorder writes outside the agent workspace even while the browser and console server are closed. Concurrent terminal processes share SQLite. The runtime does no SQLite work when recording is disabled.
+Open **Live Monitor** during execution and **Run History** after the run finishes. Opt in from the terminal that launches AgentBox. The export applies to that terminal and its children, and other already-open terminals keep their own environment.
 
-The default database is `.agentbox-observability/history.sqlite3` under the checkout and is ignored by Git. An alternative private directory can be set for both the CLI and console with `AGENTBOX_HISTORY_DIR`. The console also accepts `--history-dir`. The directory must be owned by the current user and accessible only to that user. A setting that points into the AgentBox workspace tree is rejected.
+To opt in for one command or disable recording for the current session, use the applicable command below.
+
+```bash
+AGENTBOX_RECORD=1 ./agentbox run --task task.json --policy policy.yaml --out trace.json
+unset AGENTBOX_RECORD
+```
+
+For an optional persistent Bash setting, add `export AGENTBOX_RECORD=1` to `~/.bashrc`. Run `source ~/.bashrc` to load the setting in the current terminal.
+
+Recording is disabled by default. The recorder writes outside the agent workspace even while the browser and server are closed. Concurrent terminal processes share SQLite. Retained records survive restarts and have distinct UUIDs even when runs reuse `trace.json`. Unrecorded executions cannot be recovered automatically after their traces are overwritten.
+
+The default database is `.agentbox-observability/history.sqlite3` under the checkout. Git ignores that directory and the generated `trace.json`. An alternative private directory can be set for both the CLI and console with `AGENTBOX_HISTORY_DIR`. The console also accepts `--history-dir`. The directory must be owned by the current user and accessible only to that user. A setting that points into the AgentBox workspace tree is rejected. Stored traces can contain sensitive AgentBox task and tool data. Recording observes only AgentBox activity inside the opted-in run.
 
 | Environment setting | Default | Meaning |
 |---|---|---|
@@ -78,7 +91,7 @@ Choose browser local time, UTC, or Asia/Kolkata in the header. This preference s
 
 ## Saved evaluation reports
 
-The console checks the configured results file on launch and every two seconds while the server runs, without requiring an open browser. By default it reads the checkout's `redteam_results.json`. Use `--evaluation` for a different trusted regular file. Import also accepts the evaluator's JSON array through the browser. A report is capped at 1 MiB and 250 rows. A partial or invalid write leaves the previous valid report visible with a warning and retry control.
+Evaluation discovery runs independently of `AGENTBOX_RECORD` and uses evaluator output instead of the execution trace format. The console checks the configured results file on launch and every two seconds while the server runs, without requiring an open browser. By default it reads the checkout's `redteam_results.json`. Use `--evaluation` for a different trusted regular file. Import also accepts the evaluator's JSON array through the browser. A report is capped at 1 MiB and 250 rows. A partial or invalid write leaves the previous valid report visible with a warning and retry control.
 
 Report snapshots have their own table in the private SQLite database. Identical validated content shares one snapshot even if the input file is written again. The first observed or imported source and timestamp stay with that copy. File modification time, when available, is shown separately. Evaluation execution time is unavailable in the current format. If several evaluations overwrite the file while the console is stopped, the next launch sees only the version currently on disk.
 

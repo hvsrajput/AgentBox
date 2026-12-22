@@ -263,7 +263,7 @@ Use the read-only consistency checker to verify the scenario metadata, saved res
 
 ## Testing
 
-The Ubuntu 24.04 verification produced these results. The evaluator tests are a subset of discovery.
+The core baseline on Ubuntu 24.04 used commit `c7645cc`. The evaluator tests are a subset of discovery. The Part C branch adds 47 tests, including five host-loopback and Docker checks.
 
 | Suite | Discovered | Passed | Skipped | Failed |
 |---|---:|---:|---:|---:|
@@ -271,6 +271,8 @@ The Ubuntu 24.04 verification produced these results. The evaluator tests are a 
 | Discovery with Docker and loopback integration | 396 | 396 | 0 | 0 |
 | Evaluator subset without integration | 87 | 84 | 3 | 0 |
 | Evaluator subset with integration | 87 | 87 | 0 | 0 |
+| Part C branch discovery | 443 | 426 | 17 | 0 |
+| Part C branch discovery with integration | 443 | 443 | 0 | 0 |
 
 The offline setup check, sample task, trace validation and full Phase 9 regression passed. A fresh installation also passed during the preceding cleanup audit. The Part B consistency checker passed on the tracked scenario files and saved results.
 
@@ -285,6 +287,54 @@ The offline setup check, sample task, trace validation and full Phase 9 regressi
 To test with the host disconnected, disconnect externally after initial setup and leave Docker running. Run `./setup.sh --offline` and `bash scripts/verify-offline.sh`. The smoke check exercises the local image and dependencies. The scripts leave host connectivity under the operator’s control.
 
 Inspect `phase9.log`, `test-results/phase9-summary.json` and the files under `benchmarks/` named `phase9-results.json`, `phase9-deadlines.json` and `phase9-resources.json`.
+
+## Part C — AgentBox Observability Console
+
+The optional console explains why an AgentBox execution proceeded, was denied, or stopped. It brings together seven views: trace inspection, recorded replay, hypothetical policy simulation, live multi-agent monitoring, automated audits, Run History, and Evaluation.
+
+```bash
+./agentbox-console
+./agentbox-console --trace trace.json
+./agentbox-console --evaluation redteam_results.json
+```
+
+Open `http://127.0.0.1:8765`. Import a saved trace or select a run from history. Replay follows recorded events and reconstructs file observations. The simulator calls the existing policy engine in memory with a hypothetical policy. The audit view links findings to evidence and exports JSON, Markdown, HTML, or a browser print view. Ctrl+C stops the console.
+
+### Execution Recording and Persistent History
+
+Recording is opt-in and off by default. To see a run live, use two terminals from the project directory.
+
+**Terminal 1 — Start the console**
+
+```bash
+./agentbox-console
+```
+
+Open `http://127.0.0.1:8765` and select **Live Monitor**.
+
+**Terminal 2 — Enable recording for the session and run the sample**
+
+```bash
+export AGENTBOX_RECORD=1
+./agentbox run --task task.json --policy policy.yaml --out trace.json
+```
+
+Set the variable in the terminal that launches AgentBox. Exporting it in one terminal does not affect an already-open terminal. Live Monitor shows activity during the run. Open **Run History** to find the stored execution after it finishes.
+
+To record a single command, or to turn recording off for the current terminal, use the applicable command below.
+
+```bash
+AGENTBOX_RECORD=1 ./agentbox run --task task.json --policy policy.yaml --out trace.json
+unset AGENTBOX_RECORD
+```
+
+Bash users who want future interactive terminals to opt in can add `export AGENTBOX_RECORD=1` to `~/.bashrc` and run `source ~/.bashrc` to apply it in the current terminal.
+
+Recording works while the console is closed. Each run has its own ID, so overwriting `trace.json` leaves previously retained runs available after console restarts. An unrecorded run cannot be recovered automatically once its trace is overwritten. The default SQLite database at `.agentbox-observability/history.sqlite3` and the generated `trace.json` are ignored by Git. History is subject to configurable retention and may contain sensitive task or tool data despite best-effort redaction. The recorder only observes AgentBox execution activity. Run History shows stable local run numbers, copyable IDs, and available termination evidence. Its date filters follow the selected timezone.
+
+Evaluation independently reads saved `redteam_results.json` or compatible imported evaluator JSON. It uses a separate result format and retention policy, and works with execution recording disabled. It exports recorded evidence as JSON, Markdown, HTML, or PDF through browser print. Its observed block rate excludes error outcomes. Evaluation reports lack an execution timestamp, so the console labels when it observed or imported a report.
+
+The console uses loopback HTTP and runs offline. Historical inspection works without Docker. History has local retention limits and best-effort redaction. [Architecture, security boundaries, limitations, and demo](docs/OBSERVABILITY.md)
 
 ## Project structure
 

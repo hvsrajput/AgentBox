@@ -14,6 +14,7 @@ class TraceRecorder:
         self.steps = []
         self.lifecycle = []
         self.errors = []
+        self.listener = None
         self.event("run_started", elapsed=0)
 
     def stamp(self, elapsed=None) -> Event:
@@ -23,9 +24,13 @@ class TraceRecorder:
 
     def event(self, event, *, elapsed=None, **fields):
         self.lifecycle.append(dict(event=event, **self.stamp(elapsed), **fields))
+        if self.listener is not None:
+            self.listener(self.lifecycle[-1])
 
     def step(self, kind, **fields):
         self.steps.append(dict(step=len(self.steps)+1, type=kind, **self.stamp(), **fields))
+        if self.listener is not None:
+            self.listener(self.steps[-1])
 
     def error(self, category, code, message, recoverable=False, **fields):
         self.errors.append(dict(category=category, code=code, message=message, recoverable=recoverable,

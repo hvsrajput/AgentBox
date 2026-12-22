@@ -6,6 +6,8 @@ For a read, the runtime charges the request, logs the model output and call, and
 
 Each run owns its budget ledger, sandbox identity and trace recorder. One sequence orders model turns, tool events and lifecycle events. The CLI finalizes the trace after workspace cleanup, checks its consistency and atomically replaces the requested output file.
 
+I chose the observability console to make the existing execution evidence usable across inspection, replay, policy comparison, monitoring, and audits. It uses a loopback Python server, a read-only trace adapter and optional SQLite history. Opted-in terminal runs hand recorder events to a bounded queue. The console has no tool-dispatch interface. File playback reconstructs recorded observations, and policy simulation computes authorization without execution.
+
 ## Isolation
 
 Each CLI process creates a private temporary directory. Each dispatched tool gets a new Docker container with that directory mounted at `/work`. Separate CLI processes can run concurrently with distinct workspaces, budgets and trace destinations. The worker runs as the calling UID and GID with dropped capabilities, blocked privilege escalation, a read-only root filesystem, and Docker networking disabled. Resource flags limit memory, CPU, processes and individual file size.

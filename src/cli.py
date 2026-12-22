@@ -1,4 +1,5 @@
 import argparse
+import os
 import tempfile
 from src.tracing.recorder import TraceRecorder
 from src.tracing.writer import write_atomic
@@ -23,8 +24,17 @@ def main():
         for flag in flags:
             sub.add_argument("--"+flag, type=Path, required=True)
     opts = parser.parse_args()
+    recording = None
     if opts.mode == "run":
         recorder = TraceRecorder(started)
+        if os.getenv("AGENTBOX_RECORD") == "1":
+            try:
+                from src.observability.recording import RecorderSink
+                recording = RecorderSink(recorder.run_id)
+                recorder.listener = recording.submit
+                recording.submit(recorder.lifecycle[0])
+            except Exception:
+                recording = None
         output = None
         try:
             with workspace() as directory:
@@ -35,6 +45,13 @@ def main():
                     recorder.error("configuration", "invalid_input", str(exc))
                     output = dict(status="error", calls=0, error=str(exc))
                 else:
+                    if recording is not None:
+                        task_label = task.get("task") if isinstance(task, dict) else None
+                        limits = policy.get("budget") if isinstance(policy, dict) else None
+                        cap = limits.get("max_tool_calls") if isinstance(limits, dict) else None
+                        recording.submit(dict(event="observation_task",
+                                              task=task_label if isinstance(task_label, str) else None,
+                                              max_calls=cap if type(cap) is int and 0 <= cap < 2**63 else None))
                     output = run(task, policy, Path(directory), started=started, recorder=recorder)
             recorder.event("workspace_removed")
         except (Exception, KeyboardInterrupt) as exc:
@@ -62,6 +79,9 @@ def main():
         write_atomic(opts.out, output)
     except (OSError, ValueError, TypeError) as exc:
         parser.exit(1, f"Cannot save output: {exc}\n")
+    finally:
+        if recording is not None:
+            recording.finish(output)
     if opts.mode == "run" and issues:
         parser.exit(1, "Trace validation failed. See validation_errors in output.\n")
 

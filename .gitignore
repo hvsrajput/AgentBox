@@ -12,6 +12,7 @@ __pycache__/
 # Local dependencies and runtime artifacts
 /.cache/
 /.runs/
+/.agentbox-observability/
 
 # Generated benchmark and test outputs
 /benchmarks/

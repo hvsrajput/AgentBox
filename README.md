@@ -263,16 +263,15 @@ Use the read-only consistency checker to verify the scenario metadata, saved res
 
 ## Testing
 
-The core baseline on Ubuntu 24.04 used commit `c7645cc`. The evaluator tests are a subset of discovery. The Part C branch adds 47 tests, including five host-loopback and Docker checks.
+The Ubuntu 24.04 suite includes 443 tests. The 87 evaluator tests are included in that total. The console added 47 tests to the 396-test baseline at `c7645cc`.
 
 | Suite | Discovered | Passed | Skipped | Failed |
 |---|---:|---:|---:|---:|
-| Unit discovery | 396 | 384 | 12 | 0 |
-| Discovery with Docker and loopback integration | 396 | 396 | 0 | 0 |
-| Evaluator subset without integration | 87 | 84 | 3 | 0 |
+| Unit discovery | 443 | 426 | 17 | 0 |
+| Docker and loopback integration enabled | 443 | 443 | 0 | 0 |
 | Evaluator subset with integration | 87 | 87 | 0 | 0 |
-| Part C branch discovery | 443 | 426 | 17 | 0 |
-| Part C branch discovery with integration | 443 | 443 | 0 | 0 |
+
+A [separate Ubuntu installation](docs/HARDENING.md#independent-environment-verification) passed all nine selected integration tests.
 
 The offline setup check, sample task, trace validation and full Phase 9 regression passed. A fresh installation also passed during the preceding cleanup audit. The Part B consistency checker passed on the tracked scenario files and saved results.
 

@@ -31,3 +31,19 @@ A04 setup verifies that PyYAML comes from the project virtual environment and ch
 A05 uses shared accounting in the host and worker. Conservative initial bounds are 4,096 entries and 32 directory levels. Each file-tool write reserves staging capacity and missing directories. Symlinks count as entries without following their targets. A shell operation is checked after execution. These limits cannot prevent transient consumption during that operation. No filesystem quota is claimed.
 
 The changes retained the command permissions, approval semantics and container resource flags. The application’s limitations are recorded in the design. [Design](../DESIGN.md#known-weaknesses)
+
+## Independent Environment Verification
+
+A fresh GitHub checkout on a second machine running Ubuntu 24.04.4 LTS passed the following checks.
+
+| Check | Result |
+|---|---|
+| Initial setup | Installed dependencies, built the Docker worker image and passed the worker read, write, trace validation and cleanup checks |
+| Repeat setup | Passed all nine setup stages |
+| Sample execution | Completed with four charged calls, including one policy denial |
+| Observability Console | Displayed recorded runs and saved evaluation results |
+| Docker integration | All nine selected tests passed |
+| Three-agent concurrency | 2.97 seconds of measured overlap |
+| Five-agent concurrency | 3.94 seconds of measured overlap |
+
+The overlap measurements came from the integration tests. The operator stopped the separate benchmark suite before it finished and shut down the console after inspecting the results. The full 443-test suite was not run on this machine.
